@@ -1,0 +1,17 @@
+# Portable Werkzeuge (Node.js, Java, Python/Valhalla), werden von scripts/setup.ps1 geladen
+.tools/
+# Kartendaten und Wegenetz der lokalen Valhalla-Instanz
+valhalla/data/
+# Abhängigkeiten und Build-Ergebnisse
+node_modules/
+functions/lib/
+web/dist/
+*.tsbuildinfo
+# Lokaler Datenstand und Protokolle der Firebase-Emulatoren
+.emulator-data/
+.firebase/
+*.log
+# Geheimnisse und lokale Einstellungen
+.env.local
+.secret.local
+.claude/settings.local.json

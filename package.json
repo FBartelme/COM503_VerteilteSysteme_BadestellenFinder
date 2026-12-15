@@ -1,0 +1,18 @@
+{
+  "name": "badestellen-finder",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Badestellen-Finder: Prototyp zum Cloud-Service-Konzept (COM503)",
+  "engines": { "node": ">=22" },
+  "workspaces": ["functions", "web"],
+  "scripts": {
+    "build": "npm run build -w functions && npm run build -w web",
+    "test": "npm run test -w functions && npm run test -w web",
+    "emulators": "firebase emulators:start --project demo-badestellen-finder",
+    "import": "npm run import -w functions --"
+  },
+  "devDependencies": {
+    "firebase-tools": "^15.40.0",
+    "typescript": "^5.9.0"
+  }
+}
