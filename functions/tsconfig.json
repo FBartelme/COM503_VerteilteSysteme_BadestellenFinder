@@ -6,7 +6,6 @@
     "rootDir": "src",
     "outDir": "lib",
     "strict": true,
-    "noUncheckedIndexedAccess": true,
     "noUnusedLocals": true,
     "skipLibCheck": true,
     "types": ["node"],

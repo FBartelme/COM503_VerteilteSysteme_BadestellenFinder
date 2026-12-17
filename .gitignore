@@ -7,6 +7,8 @@ node_modules/
 functions/lib/
 web/dist/
 *.tsbuildinfo
+# Fertige Android-App (wird mit scripts/android-bauen.ps1 erzeugt)
+*.apk
 # Lokaler Datenstand und Protokolle der Firebase-Emulatoren
 .emulator-data/
 .firebase/

@@ -4,6 +4,7 @@
   Aufruf:  powershell -ExecutionPolicy Bypass -File scripts\start.ps1
 #>
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\hilfen.ps1"
 $root = Split-Path -Parent $PSScriptRoot
 $py   = Join-Path $root '.tools\python'
 $data = Join-Path $root 'valhalla\data'
@@ -65,8 +66,12 @@ try {
   }
 
   Write-Host ''
-  Write-Host 'App:                http://127.0.0.1:5000'
-  Write-Host 'Emulator-Uebersicht: http://127.0.0.1:4000'
+  Write-Host 'Im Browser:           http://127.0.0.1:5000'
+  $address = Get-LanAddress
+  if ($address) {
+    Write-Host "Fuer die Android-App:  http://${address}:5000  (Handy im selben WLAN)"
+  }
+  Write-Host 'Emulator-Uebersicht:  http://127.0.0.1:4000'
   Write-Host 'Beenden mit Strg+C'
   Start-Process 'http://127.0.0.1:5000'
   $emulator = $processes[-1]

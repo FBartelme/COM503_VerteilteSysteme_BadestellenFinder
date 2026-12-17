@@ -1,7 +1,10 @@
 /** Einstellungen nach dem Mockup des Konzepts */
-import type { ReactNode } from 'react';
+import { useState, type FormEvent } from 'react';
 import type { WaterType } from '@shared/api';
 import { Icon, type IconName } from './Icons';
+import { isAndroidApp } from './android';
+import { isServerReachable } from './api';
+import { getServerUrl, normalizeServerUrl, saveServerUrl } from './server';
 import type { Settings } from './settings';
 
 interface Props {
@@ -9,20 +12,18 @@ interface Props {
   onChange: (settings: Settings) => void;
 }
 
-const WATER_OPTIONS: { type: WaterType; icon: IconName; title: string; text: string }[] = [
-  { type: 'see', icon: 'mountain', title: 'See', text: 'Stehende Gewässer wie Seen und Teiche' },
-  { type: 'meer', icon: 'waves', title: 'Meer', text: 'Für spätere Länder, in Österreich ohne Treffer' },
-  { type: 'fluss', icon: 'river', title: 'Fluss', text: 'Fließgewässer' },
-];
-
+/** Ansicht mit allen Einstellungen. Änderungen gelten sofort. */
 export function SettingsView({ settings, onChange }: Props) {
-  const toggleWater = (type: WaterType) =>
-    onChange({
-      ...settings,
-      waterTypes: settings.waterTypes.includes(type)
-        ? settings.waterTypes.filter((t) => t !== type)
-        : [...settings.waterTypes, type],
-    });
+  /** Schaltet einen Gewässertyp ein oder aus */
+  function toggleWater(type: WaterType) {
+    let waterTypes: WaterType[];
+    if (settings.waterTypes.includes(type)) {
+      waterTypes = settings.waterTypes.filter((other) => other !== type);
+    } else {
+      waterTypes = [...settings.waterTypes, type];
+    }
+    onChange({ ...settings, waterTypes });
+  }
 
   return (
     <div className="settings">
@@ -56,15 +57,30 @@ export function SettingsView({ settings, onChange }: Props) {
         <legend>
           <Icon name="waves" /> Gewässertypen
         </legend>
-        {WATER_OPTIONS.map(({ type, ...option }) => (
-          <Option
-            key={type}
-            type="checkbox"
-            {...option}
-            checked={settings.waterTypes.includes(type)}
-            onChange={() => toggleWater(type)}
-          />
-        ))}
+        <Option
+          type="checkbox"
+          icon="mountain"
+          title="See"
+          text="Stehende Gewässer wie Seen und Teiche"
+          checked={settings.waterTypes.includes('see')}
+          onChange={() => toggleWater('see')}
+        />
+        <Option
+          type="checkbox"
+          icon="waves"
+          title="Meer"
+          text="Für spätere Länder, in Österreich ohne Treffer"
+          checked={settings.waterTypes.includes('meer')}
+          onChange={() => toggleWater('meer')}
+        />
+        <Option
+          type="checkbox"
+          icon="river"
+          title="Fluss"
+          text="Fließgewässer"
+          checked={settings.waterTypes.includes('fluss')}
+          onChange={() => toggleWater('fluss')}
+        />
         {settings.waterTypes.length === 0 && (
           <p className="notice">Ohne Gewässertyp werden keine Einstiege gefunden.</p>
         )}
@@ -75,39 +91,41 @@ export function SettingsView({ settings, onChange }: Props) {
           <Icon name="pin" /> Anzeige
         </legend>
         <Option
-          type="checkbox"
-          toggle
+          type="switch"
           icon="temperature"
           title="Temperatur anzeigen"
           text="Zuletzt gemessene Wassertemperatur mit Datum"
           checked={settings.showTemperature}
-          onChange={(showTemperature) => onChange({ ...settings, showTemperature })}
+          onChange={(checked) => onChange({ ...settings, showTemperature: checked })}
         />
         <Option
-          type="checkbox"
-          toggle
+          type="switch"
           icon="walk"
           title="Zugänge anzeigen"
           text="Fußwege zu den zwei schnellsten Einstiegen einblenden"
           checked={settings.showRoutes}
-          onChange={(showRoutes) => onChange({ ...settings, showRoutes })}
+          onChange={(checked) => onChange({ ...settings, showRoutes: checked })}
         />
       </fieldset>
+
+      {isAndroidApp() && <ServerSettings />}
     </div>
   );
 }
 
 interface OptionProps {
-  type: 'radio' | 'checkbox';
-  toggle?: boolean;
+  type: 'radio' | 'checkbox' | 'switch';
   icon: IconName;
   title: string;
-  text: ReactNode;
+  text: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
 }
 
-function Option({ type, toggle, icon, title, text, checked, onChange }: OptionProps) {
+/** Eine Zeile mit Symbol, Beschreibung und Auswahlfeld */
+function Option({ type, icon, title, text, checked, onChange }: OptionProps) {
+  // Ein Schalter ist technisch ein Kontrollkästchen mit anderem Aussehen
+  const isSwitch = type === 'switch';
   return (
     <label className="option">
       <span className="badge">
@@ -118,13 +136,69 @@ function Option({ type, toggle, icon, title, text, checked, onChange }: OptionPr
         <small>{text}</small>
       </span>
       <input
-        type={type}
+        type={isSwitch ? 'checkbox' : type}
+        role={isSwitch ? 'switch' : undefined}
+        className={isSwitch ? 'toggle' : undefined}
         name={type === 'radio' ? 'orte' : undefined}
-        role={toggle ? 'switch' : undefined}
-        className={toggle ? 'toggle' : undefined}
         checked={checked}
         onChange={(event) => onChange(event.target.checked)}
       />
     </label>
+  );
+}
+
+/** Adresse des Backends. Wird nur in der Android-App gebraucht und angezeigt. */
+export function ServerSettings() {
+  const [address, setAddress] = useState(getServerUrl);
+  const [message, setMessage] = useState('');
+  const [testing, setTesting] = useState(false);
+
+  /** Speichert die Adresse und prüft, ob das Backend dort antwortet */
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault(); // Die Seite soll nicht neu laden
+    const url = normalizeServerUrl(address);
+    if (url === null) {
+      setMessage('Das ist keine gültige Adresse. Beispiel: 192.168.0.10');
+      return;
+    }
+    setAddress(url);
+    saveServerUrl(url);
+
+    setTesting(true);
+    setMessage('Verbindung wird geprüft …');
+    const isReachable = await isServerReachable(url);
+    setTesting(false);
+    setMessage(
+      isReachable
+        ? 'Verbunden. Die Adresse ist gespeichert.'
+        : 'Gespeichert, aber der Server antwortet nicht. Läuft das Start-Skript am Rechner, und sind beide Geräte im selben WLAN?',
+    );
+  }
+
+  return (
+    <fieldset>
+      <legend>
+        <Icon name="settings" /> Server
+      </legend>
+      <form className="server" onSubmit={handleSubmit}>
+        <label htmlFor="server">
+          Adresse des Rechners, auf dem das Backend läuft. Das Start-Skript zeigt sie an.
+        </label>
+        <input
+          id="server"
+          type="text"
+          inputMode="url"
+          autoCapitalize="none"
+          autoComplete="off"
+          placeholder="192.168.0.10"
+          value={address}
+          onChange={(event) => setAddress(event.target.value)}
+        />
+        <button type="submit" className="primary" disabled={testing}>
+          Speichern und testen
+        </button>
+        <p role="status">{message}</p>
+      </form>
+    </fieldset>
   );
 }

@@ -8,6 +8,8 @@
   "scripts": {
     "build": "npm run build -w functions && npm run build -w web",
     "test": "npm run test -w functions && npm run test -w web",
+    "test:emulator": "firebase emulators:exec --only firestore,storage --project demo-test \"npm run test:emulator -w functions\"",
+    "test:system": "npm run test:system -w functions",
     "emulators": "firebase emulators:start --project demo-badestellen-finder",
     "import": "npm run import -w functions --"
   },

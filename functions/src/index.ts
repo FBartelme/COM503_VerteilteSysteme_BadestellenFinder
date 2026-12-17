@@ -22,11 +22,13 @@ const valhallaUrl = defineString('VALHALLA_URL');
 
 type Response = Parameters<Parameters<typeof onRequest>[0]>[1];
 
+/** Antwortet mit einer Fehlermeldung, die die App anzeigen kann */
 function fail(response: Response, status: number, error: string): void {
   const body: ApiError = { error };
   response.status(status).json(body);
 }
 
+/** Lässt nur die vorgesehene HTTP-Methode zu. Bei false ist die Antwort schon gesendet. */
 function allowMethod(request: Request, response: Response, method: 'GET' | 'POST'): boolean {
   // Standortdaten dürfen in keinem Zwischenspeicher landen
   response.set('Cache-Control', 'no-store');
@@ -50,11 +52,8 @@ export const search = onRequest(
       return;
     }
     try {
-      const result: SearchResponse = await runSearch(
-        input.data,
-        new Store(),
-        new ValhallaClient(valhallaUrl.value()),
-      );
+      const routing = new ValhallaClient(valhallaUrl.value());
+      const result: SearchResponse = await runSearch(input.data, new Store(), routing);
       response.json(result);
     } catch (error) {
       logger.error('Suche fehlgeschlagen', error);

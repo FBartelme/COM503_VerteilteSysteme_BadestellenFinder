@@ -23,7 +23,13 @@ if (!['ages', 'osm', 'all'].includes(target)) {
 }
 
 const store = new Store();
-const log = (message: string) => console.log(`${new Date().toLocaleTimeString('de-AT')} ${message}`);
+
+/** Gibt eine Meldung mit der aktuellen Uhrzeit aus */
+function log(message: string): void {
+  const time = new Date().toLocaleTimeString('de-AT');
+  console.log(`${time} ${message}`);
+}
+
 // AGES zuerst, weil der OSM-Import die Badestellen für die Zuordnung braucht
 if (target !== 'osm') await importAges(store, log);
 if (target !== 'ages') await importOsm(store, log);

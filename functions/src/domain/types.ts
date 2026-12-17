@@ -1,7 +1,6 @@
 /** Datensätze, wie sie in Cloud Firestore gespeichert werden */
 import type {
   AccessStatus,
-  LonLat,
   Measurement,
   WaterType,
   YearRating,
@@ -62,5 +61,3 @@ export interface DatasetMeta {
   /** Hinweise aus der Prüfung, z. B. abgelehnte Einträge */
   warnings: string[];
 }
-
-export type { LonLat };

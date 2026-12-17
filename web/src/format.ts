@@ -1,59 +1,86 @@
 /** Aufbereitung von Werten für die Anzeige */
 import type { ResultEntry, WaterType } from '@shared/api';
 
+/** Bezeichnungen der Gewässertypen */
 export const WATER_LABELS: Record<WaterType, string> = {
   see: 'See',
   fluss: 'Fluss',
   meer: 'Meer',
 };
 
+/** Bezeichnungen der drei Arten von Einstiegen */
 export const KIND_LABELS: Record<ResultEntry['kind'], string> = {
   offiziell: 'Offizielle Badestelle',
   badeort: 'Kartierter Badeort, nicht amtlich',
   zugang: 'Möglicher Einstieg aus Kartendaten',
 };
 
-const NUMBER = new Intl.NumberFormat('de-AT', { maximumFractionDigits: 1 });
+/** Schreibweise für Zahlen: Komma und höchstens eine Nachkommastelle */
+const NUMBER_FORMAT = new Intl.NumberFormat('de-AT', { maximumFractionDigits: 1 });
 
-/** 354 wird zu "350 m", 1240 zu "1,2 km" */
+/** Schreibweise für Temperaturen: immer genau eine Nachkommastelle */
+const TEMPERATURE_FORMAT = new Intl.NumberFormat('de-AT', {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
+
+/** Schreibweise für Datumsangaben, z. B. "20.08.2026" */
+const DATE_FORMAT = new Intl.DateTimeFormat('de-AT', {
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+  timeZone: 'Europe/Vienna',
+});
+
+/** Messwerte gelten nach so vielen Tagen als möglicherweise veraltet */
+const OUTDATED_AFTER_DAYS = 30;
+const MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000;
+
+/** Entfernung: 354 wird zu "350 m", 1240 zu "1,2 km" */
 export function formatDistance(meters: number): string {
-  return meters < 1000 ? `${Math.round(meters / 10) * 10} m` : `${NUMBER.format(meters / 1000)} km`;
+  const rounded = Math.round(meters / 10) * 10;
+  if (rounded < 1000) return `${rounded} m`;
+  return `${formatNumber(meters / 1000)} km`;
 }
 
+/** Dauer: 90 wird zu "2 min", 5400 zu "1 h 30 min" */
 export function formatDuration(seconds: number): string {
-  const minutes = Math.max(1, Math.round(seconds / 60));
-  if (minutes < 60) return `${minutes} min`;
-  const rest = minutes % 60;
-  return rest === 0 ? `${minutes / 60} h` : `${Math.floor(minutes / 60)} h ${rest} min`;
+  const totalMinutes = Math.max(1, Math.round(seconds / 60));
+  if (totalMinutes < 60) return `${totalMinutes} min`;
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (minutes === 0) return `${hours} h`;
+  return `${hours} h ${minutes} min`;
 }
 
-/** Nimmt "2026-08-20" oder einen vollständigen Zeitstempel */
+/** Datum: nimmt "2026-08-20" oder einen vollständigen Zeitstempel */
 export function formatDate(iso: string): string {
-  return new Intl.DateTimeFormat('de-AT', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    timeZone: 'Europe/Vienna',
-  }).format(new Date(iso));
+  return DATE_FORMAT.format(new Date(iso));
 }
 
+/** Temperatur: 22 wird zu "22,0 °C" */
 export function formatTemperature(value: number): string {
-  return `${new Intl.NumberFormat('de-AT', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(value)} °C`;
+  return `${TEMPERATURE_FORMAT.format(value)} °C`;
 }
 
+/** Zahl mit höchstens einer Nachkommastelle: 2.55 wird zu "2,6" */
 export function formatNumber(value: number): string {
-  return NUMBER.format(value);
+  return NUMBER_FORMAT.format(value);
 }
 
 /** Neueste Messung, die eine Wassertemperatur enthält */
 export function latestTemperature(entry: ResultEntry): { value: number; date: string } | null {
-  const measurement = entry.measurements.find((m) => m.temperatureC !== null);
-  return measurement ? { value: measurement.temperatureC!, date: measurement.date } : null;
+  // Die Messungen sind schon sortiert, die neueste steht vorne
+  for (const { temperatureC, date } of entry.measurements) {
+    if (temperatureC !== null) return { value: temperatureC, date };
+  }
+  return null;
 }
 
-/** Messwerte gelten nach 30 Tagen als möglicherweise veraltet */
+/** Liegt die Messung mehr als 30 Tage zurück? */
 export function isOutdated(date: string, now = new Date()): boolean {
-  return now.getTime() - new Date(date).getTime() > 30 * 24 * 60 * 60 * 1000;
+  const ageInDays = (now.getTime() - new Date(date).getTime()) / MILLISECONDS_PER_DAY;
+  return ageInDays > OUTDATED_AFTER_DAYS;
 }
 
 /** Erklärung, warum zu einem Einstieg keine Gehzeit angezeigt wird */

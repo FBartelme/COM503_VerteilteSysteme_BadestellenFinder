@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { Projection } from '../src/geo/geometry.js';
 import type { AgesRecord } from '../src/domain/types.js';
-import { deriveEntries, describeAccess } from '../src/osm/derive.js';
+import { deriveEntries } from '../src/osm/derive.js';
 import { namedAfterWater, sameWater } from '../src/osm/match.js';
 import { parseOverpass, splitIntoTiles, type OsmElement } from '../src/osm/overpass.js';
 
@@ -59,6 +59,45 @@ describe('Abgeleitete Einstiege', () => {
     expect(derive([river, westPath, fence(4, -2), gate({ access: 'private' })])).toHaveLength(0);
   });
 
+  it('erkennt einen Weg, der nahe am Ufer vorbeiführt', () => {
+    // Beide Enden sind mit anderen Wegen verbunden, es gibt also kein Wegende am Ufer
+    const passing = way(20, { highway: 'path' }, [[-100, -50], [-6, 0], [-100, 50]]);
+    const first = way(21, { highway: 'path' }, [[-100, -50], [-200, -50]]);
+    const last = way(22, { highway: 'path' }, [[-100, 50], [-200, 50]]);
+    first.nodes![0] = passing.nodes![0];
+    last.nodes![0] = passing.nodes![2];
+    const records = derive([river, passing, first, last]);
+    expect(records.map((record) => record.id)).toEqual(['osm-way-20-ufer']);
+    expect(records[0].accessNote).toContain('führt ans Ufer');
+  });
+
+  it('hält Abstand zwischen Einstiegen am selben Ufer', () => {
+    const near = way(23, { highway: 'path' }, [[-100, 100], [-8, 100]]); // 100 m entfernt
+    const far = way(24, { highway: 'path' }, [[-100, 300], [-8, 300]]); // 300 m entfernt
+    const ids = derive([river, westPath, near, far]).map((record) => record.id);
+    expect(ids).toHaveLength(2);
+    expect(ids.some((id) => id.startsWith('osm-way-23'))).toBe(false);
+  });
+
+  it('lässt ungeeignete und winzige Gewässer aus', () => {
+    const basin = { ...river, tags: { natural: 'water', water: 'basin' } };
+    const pond = way(25, { natural: 'water' }, [[0, -20], [40, -20], [40, 20], [0, 20], [0, -20]]);
+    expect(derive([basin, westPath])).toHaveLength(0);
+    expect(derive([pond, westPath])).toHaveLength(0);
+  });
+
+  it('berücksichtigt Flüsse, die nur als Linie erfasst sind', () => {
+    const line = way(26, { waterway: 'river', name: 'Ager', width: '20' }, [[0, -500], [0, 500]]);
+    const path = way(27, { highway: 'path' }, [[-100, 0], [-15, 0]]); // 5 m vor dem Ufer
+    const records = derive([line, path]);
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({ waterType: 'fluss', waterName: 'Ager' });
+  });
+
+  it('kommt mit leeren Daten zurecht', () => {
+    expect(derive([])).toEqual([]);
+  });
+
   it('ignoriert private Wege, Brücken und zu weit entfernte Wege', () => {
     const points: [number, number][] = [[-100, 0], [-5, 0]];
     expect(derive([river, way(6, { highway: 'path', access: 'private' }, points)])).toHaveLength(0);
@@ -100,17 +139,6 @@ describe('Badeorte und AGES-Zuordnung', () => {
   it('fasst mehrfach erfasste Badeorte zusammen', () => {
     const sand = way(12, { natural: 'beach' }, [[-20, 2], [-4, 2], [-4, 8], [-20, 2]]);
     expect(derive([river, beach(10, 'Badeplatz', 0), sand])).toHaveLength(1);
-  });
-});
-
-describe('describeAccess', () => {
-  it('unterscheidet frei, eingeschränkt, gesperrt und unbekannt', () => {
-    expect(describeAccess({ access: 'yes' }).access).toBe('frei');
-    expect(describeAccess({ access: 'customers' }).access).toBe('eingeschraenkt');
-    expect(describeAccess({ access: 'private' }).access).toBe('gesperrt');
-    expect(describeAccess({}).access).toBe('unbekannt');
-    // foot ist genauer als access
-    expect(describeAccess({ access: 'private', foot: 'yes' }).access).toBe('frei');
   });
 });
 

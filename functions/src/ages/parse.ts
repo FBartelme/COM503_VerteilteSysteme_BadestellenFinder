@@ -13,11 +13,14 @@ import type { Measurement, WaterType, YearRating } from '../shared/api.js';
 const optionalNumber = z
   .union([z.number(), z.string(), z.null()])
   .optional()
-  .transform((value) => {
-    if (value === null || value === undefined || value === '') return null;
-    const number = typeof value === 'number' ? value : Number(value.replace(',', '.'));
-    return Number.isFinite(number) ? number : null;
-  });
+  .transform((value) => toNumberOrNull(value));
+
+/** Wandelt "22,4" in 22.4 um. Fehlende oder unlesbare Werte werden zu null. */
+function toNumberOrNull(value: number | string | null | undefined): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const number = typeof value === 'number' ? value : Number(value.replace(',', '.'));
+  return Number.isFinite(number) ? number : null;
+}
 
 /** Koordinaten sind als Text gespeichert und werden in Zahlen umgewandelt */
 const coordinate = z
@@ -69,66 +72,90 @@ const RATING_LABELS: Record<string, string> = {
   D: 'mangelhaft',
 };
 
+type AgesSite = z.infer<typeof siteSchema>;
+
 export interface AgesParseResult {
   records: AgesRecord[];
+  /** Hinweise zu abgelehnten Einträgen */
   warnings: string[];
 }
 
+/** Liest alle Badestellen aus der AGES-Datei */
 export function parseAges(json: unknown): AgesParseResult {
   const file = fileSchema.parse(json);
   const records = new Map<string, AgesRecord>();
   const warnings: string[] = [];
 
-  for (const raw of file.BUNDESLAENDER.flatMap((state) => state.BADEGEWAESSER)) {
-    const parsed = siteSchema.safeParse(raw);
-    if (!parsed.success) {
-      const id = (raw as { BADEGEWAESSERID?: unknown } | null)?.BADEGEWAESSERID ?? 'ohne ID';
-      warnings.push(`Eintrag ${id} abgelehnt: ${parsed.error.issues[0]?.message}`);
-      continue;
+  for (const state of file.BUNDESLAENDER) {
+    for (const rawSite of state.BADEGEWAESSER) {
+      const parsed = siteSchema.safeParse(rawSite);
+      if (!parsed.success) {
+        const reason = parsed.error.issues[0].message;
+        warnings.push(`Eintrag ${idOf(rawSite)} abgelehnt: ${reason}`);
+        continue;
+      }
+      const site = parsed.data;
+      const problem = findProblem(site, records);
+      if (problem) {
+        warnings.push(problem);
+        continue;
+      }
+      records.set(site.BADEGEWAESSERID, toRecord(site));
     }
-    const site = parsed.data;
-
-    // Einzelne Einträge haben die Koordinaten 0/0 und sind nicht darstellbar
-    if (!isInAustria(site.LATITUDE, site.LONGITUDE)) {
-      warnings.push(
-        `${site.BADEGEWAESSERNAME} (${site.BADEGEWAESSERID}) abgelehnt: ` +
-          `Koordinaten ${site.LATITUDE}/${site.LONGITUDE} liegen nicht in Österreich`,
-      );
-      continue;
-    }
-    if (records.has(site.BADEGEWAESSERID)) {
-      warnings.push(`${site.BADEGEWAESSERID} kommt mehrfach vor, der erste Eintrag gilt`);
-      continue;
-    }
-
-    records.set(site.BADEGEWAESSERID, {
-      agesId: site.BADEGEWAESSERID,
-      name: site.BADEGEWAESSERNAME.trim(),
-      municipality: site.GEMEINDE?.trim() ?? '',
-      lat: site.LATITUDE,
-      lon: site.LONGITUDE,
-      geohash: geohashForLocation([site.LATITUDE, site.LONGITUDE]),
-      waterType: guessWaterType(site.BADEGEWAESSERNAME),
-      closure: parseClosure(site.TGESPERRT, site.SPERRGRUND),
-      ratings: parseRatings(site),
-      measurements: parseMeasurements(
-        site.MESSWERTE ?? [],
-        site.ENTEROKOKKEN_EINHEIT ?? '',
-        site.E_COLI_EINHEIT ?? '',
-      ),
-    });
   }
   return { records: [...records.values()], warnings };
 }
 
-export function isInAustria(lat: number, lon: number): boolean {
-  return (
-    lat >= AUSTRIA.south && lat <= AUSTRIA.north && lon >= AUSTRIA.west && lon <= AUSTRIA.east
-  );
+/** ID eines Eintrags für die Fehlermeldung, auch wenn der Eintrag sonst unlesbar ist */
+function idOf(rawSite: unknown): string {
+  const site = rawSite as { BADEGEWAESSERID?: unknown } | null;
+  return String(site?.BADEGEWAESSERID ?? 'ohne ID');
 }
 
-/** Jeder Wert außer "0" oder leer gilt vorsichtshalber als Sperre */
-function parseClosure(flag: string | number | null | undefined, reason: string | null | undefined) {
+/** Beschreibt, warum ein lesbarer Eintrag trotzdem nicht verwendbar ist, sonst null */
+function findProblem(site: AgesSite, records: Map<string, AgesRecord>): string | null {
+  const id = site.BADEGEWAESSERID;
+  // Einzelne Einträge haben die Koordinaten 0/0 und sind nicht darstellbar
+  if (!isInAustria(site.LATITUDE, site.LONGITUDE)) {
+    const position = `${site.LATITUDE}/${site.LONGITUDE}`;
+    return `${site.BADEGEWAESSERNAME} (${id}) abgelehnt: Koordinaten ${position} liegen nicht in Österreich`;
+  }
+  if (records.has(id)) return `${id} kommt mehrfach vor, der erste Eintrag gilt`;
+  return null;
+}
+
+/** Wandelt einen geprüften Eintrag in den Datensatz der App um */
+function toRecord(site: AgesSite): AgesRecord {
+  return {
+    agesId: site.BADEGEWAESSERID,
+    name: site.BADEGEWAESSERNAME.trim(),
+    municipality: site.GEMEINDE?.trim() ?? '',
+    lat: site.LATITUDE,
+    lon: site.LONGITUDE,
+    geohash: geohashForLocation([site.LATITUDE, site.LONGITUDE]),
+    waterType: guessWaterType(site.BADEGEWAESSERNAME),
+    closure: parseClosure(site.TGESPERRT, site.SPERRGRUND),
+    ratings: parseRatings(site),
+    measurements: parseMeasurements(
+      site.MESSWERTE ?? [],
+      site.ENTEROKOKKEN_EINHEIT ?? '',
+      site.E_COLI_EINHEIT ?? '',
+    ),
+  };
+}
+
+/** Liegen die Koordinaten im Rechteck um Österreich? */
+export function isInAustria(lat: number, lon: number): boolean {
+  const latFits = lat >= AUSTRIA.south && lat <= AUSTRIA.north;
+  const lonFits = lon >= AUSTRIA.west && lon <= AUSTRIA.east;
+  return latFits && lonFits;
+}
+
+/** Liest die Sperre. Jeder Wert außer "0" oder leer gilt vorsichtshalber als Sperre. */
+function parseClosure(
+  flag: string | number | null | undefined,
+  reason: string | null | undefined,
+): AgesRecord['closure'] {
   const value = String(flag ?? '0').trim();
   if (value === '' || value === '0') return null;
   return { reason: reason?.trim() || null };
@@ -138,52 +165,74 @@ function parseClosure(flag: string | number | null | undefined, reason: string |
 function parseRatings(site: Record<string, unknown>): YearRating[] {
   const ratings: YearRating[] = [];
   for (const [key, value] of Object.entries(site)) {
-    const year = /^QUALITAET_(\d{4})$/.exec(key)?.[1];
-    if (!year || typeof value !== 'string' || value.trim() === '') continue;
+    const match = /^QUALITAET_(\d{4})$/.exec(key);
+    if (!match) continue;
+    if (typeof value !== 'string' || value.trim() === '') continue;
     const code = value.trim();
-    ratings.push({ year: Number(year), code, label: RATING_LABELS[code] ?? `Code ${code}` });
+    ratings.push({
+      year: Number(match[1]),
+      code,
+      label: RATING_LABELS[code] ?? `Code ${code}`,
+    });
   }
   return ratings.sort((a, b) => b.year - a.year);
 }
 
-function parseMeasurements(raw: unknown[], unitE: string, unitEc: string): Measurement[] {
+/** Liest alle Messungen mit gültigem Datum, die neueste zuerst */
+function parseMeasurements(
+  rawMeasurements: unknown[],
+  unitEnterococci: string,
+  unitEColi: string,
+): Measurement[] {
   const measurements: Measurement[] = [];
-  for (const item of raw) {
-    const parsed = measurementSchema.safeParse(item);
-    const date = parsed.success ? toIsoDate(parsed.data.D) : null;
-    if (!parsed.success || !date) continue; // Ohne gültiges Datum nicht einzuordnen
-    const m = parsed.data;
+  for (const raw of rawMeasurements) {
+    const parsed = measurementSchema.safeParse(raw);
+    if (!parsed.success) continue;
+    const data = parsed.data;
+    const date = toIsoDate(data.D);
+    if (date === null) continue; // Ohne gültiges Datum nicht einzuordnen
     measurements.push({
       date,
-      temperatureC: m.W,
-      visibilityM: m.S,
-      enterococci: formatCount(m.E, m.O_E, unitE),
-      eColi: formatCount(m.E_C, m.O_EC, unitEc),
+      temperatureC: data.W,
+      visibilityM: data.S,
+      enterococci: formatCount(data.E, data.O_E, unitEnterococci),
+      eColi: formatCount(data.E_C, data.O_EC, unitEColi),
     });
   }
   return measurements.sort((a, b) => b.date.localeCompare(a.date));
 }
 
-function formatCount(value: number | null, operator: string | null | undefined, unit: string) {
+/** Setzt einen Messwert mit Einheit zusammen, z. B. "< 15 KBE/100ml" */
+function formatCount(
+  value: number | null,
+  operator: string | null | undefined,
+  unit: string,
+): string | null {
   if (value === null) return null;
-  return `${operator?.startsWith('<') ? '< ' : ''}${value} ${unit}`.trim();
+  const isBelowLimit = operator?.startsWith('<') ?? false;
+  const prefix = isBelowLimit ? '< ' : '';
+  return `${prefix}${value} ${unit}`.trim();
 }
 
 /** "20.08.2026" wird zu "2026-08-20", ungültige Angaben zu null */
 export function toIsoDate(value: string): string | null {
   const match = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(value.trim());
   if (!match) return null;
-  const iso = `${match[3]}-${match[2]!.padStart(2, '0')}-${match[1]!.padStart(2, '0')}`;
-  const date = new Date(`${iso}T00:00:00Z`);
-  // Der Rückvergleich erkennt unmögliche Tage wie den 31.02.
-  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(iso) ? iso : null;
+  const day = match[1].padStart(2, '0');
+  const month = match[2].padStart(2, '0');
+  const isoDate = `${match[3]}-${month}-${day}`;
+
+  const date = new Date(`${isoDate}T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return null;
+  // Aus dem 31.02. macht JavaScript den 3. März. Der Vergleich erkennt das.
+  return date.toISOString().startsWith(isoDate) ? isoDate : null;
 }
 
 /**
- * Die AGES-Datei enthält keinen Gewässertyp. Fast alle Einträge sind Seen und
- * Teiche, daher gilt "see" als Standard. In den Pilotregionen wird der Typ
- * zusätzlich aus OpenStreetMap übernommen (siehe osm/derive.ts).
+ * Bestimmt den Gewässertyp aus dem Namen. Die AGES-Datei enthält ihn nicht.
+ * Fast alle Einträge sind Seen und Teiche, daher gilt "see" als Standard. In den
+ * Pilotregionen wird der Typ aus OpenStreetMap übernommen (siehe osm/stations.ts).
  */
 function guessWaterType(name: string): WaterType {
-  return /^neue donau/i.test(name) ? 'fluss' : 'see';
+  return name.toLowerCase().startsWith('neue donau') ? 'fluss' : 'see';
 }

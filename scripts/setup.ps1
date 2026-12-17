@@ -20,31 +20,7 @@ $nodeVersion     = 'v24.24.0'
 $pythonVersion   = '3.12.10'
 $valhallaVersion = '3.9.3'
 
-# Lädt eine Datei mit curl.exe (in Windows 10 enthalten). Erst nach vollständigem
-# Download erhält sie ihren endgültigen Namen; Abbrüche werden fortgesetzt.
-function Get-RemoteFile([string]$Url, [string]$Target) {
-  if (Test-Path $Target) { return }
-  & curl.exe -fsSL --retry 5 --retry-delay 5 -C - -o "$Target.part" $Url
-  if ($LASTEXITCODE -ne 0) { throw "Download fehlgeschlagen: $Url" }
-  Move-Item "$Target.part" $Target
-}
-
-# Vergleicht die SHA-256-Prüfsumme mit der Angabe des Anbieters
-function Assert-Hash([string]$File, [string]$Expected) {
-  $actual = (Get-FileHash $File -Algorithm SHA256).Hash
-  if ($actual -ne $Expected.Trim()) {
-    Remove-Item $File
-    throw "Pruefsumme stimmt nicht: $File"
-  }
-}
-
-# Entpackt ein ZIP-Archiv. Der volle Pfad ist nötig, weil in einer Git-Bash-Umgebung
-# sonst das tar von Git gefunden wird, das keine Windows-Pfade versteht.
-function Expand-Zip([string]$Zip, [string]$Target) {
-  New-Item -ItemType Directory -Force $Target | Out-Null
-  & "$env:SystemRoot\System32\tar.exe" -xf $Zip -C $Target
-  if ($LASTEXITCODE -ne 0) { throw "Entpacken fehlgeschlagen: $Zip" }
-}
+. "$PSScriptRoot\hilfen.ps1"
 
 # --- Node.js -----------------------------------------------------------------
 $nodeDir = Join-Path $tools 'node'
@@ -60,20 +36,9 @@ if (-not (Test-Path "$nodeDir\node.exe")) {
   Remove-Item $zip
 }
 
-# --- Java (nur für den Firestore-Emulator) -------------------------------------
+# --- Java ----------------------------------------------------------------------
+Install-Java $tools
 $javaDir = Join-Path $tools 'java'
-if (-not (Test-Path "$javaDir\bin\java.exe")) {
-  Write-Host 'Java 21 (Eclipse Temurin JRE) wird geladen ...'
-  $info = Invoke-RestMethod 'https://api.adoptium.net/v3/assets/latest/21/hotspot?os=windows&architecture=x64&image_type=jre'
-  $pkg  = @($info)[0].binary.package
-  $zip  = Join-Path $tools 'java.zip'
-  $tmp  = Join-Path $tools 'java-tmp'
-  Get-RemoteFile $pkg.link $zip
-  Assert-Hash $zip $pkg.checksum
-  Expand-Zip $zip $tmp
-  Move-Item (Get-ChildItem $tmp -Directory | Select-Object -First 1).FullName $javaDir
-  Remove-Item -Recurse $tmp, $zip
-}
 
 # --- Python und Valhalla -------------------------------------------------------
 # Valhalla kommt als fertiges Windows-Paket (Wheel). Ein Wheel ist ein ZIP-Archiv

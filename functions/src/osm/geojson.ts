@@ -15,9 +15,10 @@ export interface OsmFeature {
   geometry: OsmGeometry;
 }
 
-/** Schlüssel, bei denen eine geschlossene Linie eine Fläche beschreibt */
+/** Bei diesen Attributen beschreibt eine geschlossene Linie eine Fläche */
 const AREA_KEYS = ['natural', 'building', 'leisure'];
 
+/** Wandelt ein OSM-Objekt um. Ohne brauchbare Koordinaten ist das Ergebnis null. */
 export function toFeature(element: OsmElement): OsmFeature | null {
   const geometry = toGeometry(element);
   if (!geometry) return null;
@@ -29,64 +30,112 @@ export function toFeature(element: OsmElement): OsmFeature | null {
   };
 }
 
+/** Wählt je nach Objektart die passende Umwandlung */
 function toGeometry(element: OsmElement): OsmGeometry | null {
-  if (element.type === 'node') {
-    if (element.lat === undefined || element.lon === undefined) return null;
-    return { type: 'Point', coordinates: [element.lon, element.lat] };
+  if (element.type === 'node') return nodeToPoint(element);
+  if (element.type === 'way') return wayToLineOrArea(element);
+  return relationToArea(element);
+}
+
+/** Ein Knoten (node) ist ein einzelner Punkt */
+function nodeToPoint(node: OsmElement): OsmGeometry | null {
+  if (node.lat === undefined || node.lon === undefined) return null;
+  return { type: 'Point', coordinates: [node.lon, node.lat] };
+}
+
+/** Ein Weg (way) ist eine Linie oder, wenn er geschlossen ist, eine Fläche */
+function wayToLineOrArea(way: OsmElement): OsmGeometry | null {
+  const line = toLine(way.geometry);
+  if (line.length < 2) return null;
+
+  const tags = way.tags ?? {};
+  const describesArea = AREA_KEYS.some((key) => tags[key] !== undefined && tags[key] !== '');
+  if (isClosed(line) && describesArea) {
+    return { type: 'Polygon', coordinates: [line] };
   }
-  if (element.type === 'way') {
-    const line = toLine(element.geometry);
-    if (line.length < 2) return null;
-    const isArea = isClosed(line) && AREA_KEYS.some((key) => element.tags?.[key]);
-    return isArea
-      ? { type: 'Polygon', coordinates: [line] }
-      : { type: 'LineString', coordinates: line };
+  return { type: 'LineString', coordinates: line };
+}
+
+/** Eine Relation fasst mehrere Wege zu einer Fläche zusammen, z. B. einen großen See */
+function relationToArea(relation: OsmElement): OsmGeometry | null {
+  const parts: LonLat[][] = [];
+  for (const member of relation.members ?? []) {
+    if (member.type !== 'way') continue;
+    const line = toLine(member.geometry);
+    if (line.length >= 2) parts.push(line);
   }
-  const parts = (element.members ?? [])
-    .filter((member) => member.type === 'way')
-    .map((member) => toLine(member.geometry))
-    .filter((line) => line.length >= 2);
   const rings = assembleRings(parts);
-  return rings.length > 0 ? { type: 'Polygon', coordinates: rings } : null;
+  if (rings.length === 0) return null;
+  return { type: 'Polygon', coordinates: rings };
 }
 
+/** Wandelt die Punkte eines OSM-Objekts in GeoJSON-Koordinaten um */
 function toLine(geometry: OsmElement['geometry']): LonLat[] {
-  return (geometry ?? []).filter((p) => p !== null).map((p): LonLat => [p.lon, p.lat]);
+  const line: LonLat[] = [];
+  for (const point of geometry ?? []) {
+    if (point !== null) line.push([point.lon, point.lat]);
+  }
+  return line;
 }
 
-function key(point: LonLat): string {
-  return `${point[0]},${point[1]}`;
+/** Haben beide Punkte genau dieselben Koordinaten? */
+function samePoint(a: LonLat, b: LonLat): boolean {
+  return a[0] === b[0] && a[1] === b[1];
 }
 
+/** Letzter Punkt einer Linie */
+function lastPoint(line: LonLat[]): LonLat {
+  return line[line.length - 1];
+}
+
+/** Endet die Linie dort, wo sie begonnen hat? */
 function isClosed(line: LonLat[]): boolean {
-  return line.length >= 4 && key(line[0]!) === key(line.at(-1)!);
+  return line.length >= 4 && samePoint(line[0], lastPoint(line));
 }
 
 /**
- * Große Gewässer bestehen in OSM aus vielen Uferstücken. Diese werden an
- * gemeinsamen Endpunkten verbunden, bis geschlossene Ringe entstehen.
- * Stücke, die sich nicht schließen lassen, werden verworfen.
+ * Große Gewässer bestehen in OSM aus vielen Uferstücken. Diese werden wie
+ * Puzzleteile an gemeinsamen Endpunkten verbunden, bis geschlossene Ringe
+ * entstehen. Stücke, die sich nicht schließen lassen, werden verworfen.
  */
 export function assembleRings(parts: LonLat[][]): LonLat[][] {
   const rings: LonLat[][] = [];
-  const open = parts.filter((part) => {
-    if (!isClosed(part)) return true;
-    rings.push(part);
-    return false;
-  });
+  const openParts: LonLat[][] = [];
+  for (const part of parts) {
+    if (isClosed(part)) {
+      rings.push(part);
+    } else {
+      openParts.push(part);
+    }
+  }
 
-  while (open.length > 0) {
-    let ring = open.pop()!;
+  while (openParts.length > 0) {
+    let ring = openParts.pop() as LonLat[];
     while (!isClosed(ring)) {
-      const end = key(ring.at(-1)!);
-      const index = open.findIndex((part) => key(part[0]!) === end || key(part.at(-1)!) === end);
-      if (index === -1) break;
-      const [part] = open.splice(index, 1);
-      // Gegebenenfalls umdrehen, damit Ende und Anfang zusammenpassen
-      const next = key(part![0]!) === end ? part! : [...part!].reverse();
-      ring = [...ring, ...next.slice(1)];
+      const next = takeConnectedPart(openParts, lastPoint(ring));
+      if (!next) break; // Kein passendes Stück mehr vorhanden
+      ring = [...ring, ...next.slice(1)]; // Der erste Punkt ist schon enthalten
     }
     if (isClosed(ring)) rings.push(ring);
   }
   return rings;
+}
+
+/**
+ * Sucht ein Stück, das am angegebenen Punkt beginnt oder endet, und nimmt es
+ * aus der Liste. Das Ergebnis beginnt immer am angegebenen Punkt.
+ */
+function takeConnectedPart(openParts: LonLat[][], point: LonLat): LonLat[] | null {
+  for (let i = 0; i < openParts.length; i++) {
+    const part = openParts[i];
+    if (samePoint(part[0], point)) {
+      openParts.splice(i, 1);
+      return part;
+    }
+    if (samePoint(lastPoint(part), point)) {
+      openParts.splice(i, 1);
+      return [...part].reverse();
+    }
+  }
+  return null;
 }

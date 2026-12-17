@@ -1,157 +1,135 @@
 /**
  * Geometrische Hilfsfunktionen.
  *
- * Gerechnet wird in einer ebenen Näherung in Metern. Für die kleinen Gebiete
- * des Prototyps ist der Fehler vernachlässigbar, und Abstände sowie Schnitte
- * lassen sich damit einfach und schnell bestimmen.
+ * Gerechnet wird auf einer gedachten ebenen Karte in Metern. Für die kleinen
+ * Gebiete des Prototyps ist der Fehler durch die Erdkrümmung vernachlässigbar,
+ * und Abstände lassen sich so mit einfacher Schulmathematik bestimmen.
  */
 import type { LonLat } from '../shared/api.js';
 
-/** Punkt in Metern relativ zu einem Bezugspunkt */
+/** Punkt auf der ebenen Karte, in Metern vom Bezugspunkt entfernt */
 export interface Point {
   x: number;
   y: number;
 }
 
+/** Ein Breitengrad entspricht überall auf der Erde etwa 111 km */
 const METERS_PER_DEGREE = 111_320;
 
-/** Wandelt Koordinaten in ebene Meter um und zurück */
+/** Rechnet Koordinaten in ebene Meter um und wieder zurück */
 export class Projection {
-  private readonly scaleX: number;
+  /** Bezugspunkt: Er liegt auf der ebenen Karte bei x = 0 und y = 0 */
+  private readonly origin: LonLat;
+  /** So viele Meter entspricht ein Längengrad in dieser Gegend */
+  private readonly metersPerLonDegree: number;
 
-  constructor(private readonly origin: LonLat) {
+  /** Legt den Bezugspunkt der ebenen Karte fest */
+  constructor(origin: LonLat) {
+    this.origin = origin;
     // Längengrade liegen zu den Polen hin enger beisammen
-    this.scaleX = METERS_PER_DEGREE * Math.cos((origin[1] * Math.PI) / 180);
+    const latInRadians = (origin[1] * Math.PI) / 180;
+    this.metersPerLonDegree = METERS_PER_DEGREE * Math.cos(latInRadians);
   }
 
-  toPlane([lon, lat]: LonLat): Point {
+  /** Wandelt [Längengrad, Breitengrad] in einen ebenen Punkt um */
+  toPlane(position: LonLat): Point {
     return {
-      x: (lon - this.origin[0]) * this.scaleX,
-      y: (lat - this.origin[1]) * METERS_PER_DEGREE,
+      x: (position[0] - this.origin[0]) * this.metersPerLonDegree,
+      y: (position[1] - this.origin[1]) * METERS_PER_DEGREE,
     };
   }
 
-  toLonLat({ x, y }: Point): LonLat {
-    return [
-      round6(this.origin[0] + x / this.scaleX),
-      round6(this.origin[1] + y / METERS_PER_DEGREE),
-    ];
+  /** Wandelt eine ganze Linie in ebene Punkte um */
+  lineToPlane(line: LonLat[]): Point[] {
+    return line.map((position) => this.toPlane(position));
+  }
+
+  /** Wandelt einen ebenen Punkt zurück in [Längengrad, Breitengrad] */
+  toLonLat(point: Point): LonLat {
+    const lon = this.origin[0] + point.x / this.metersPerLonDegree;
+    const lat = this.origin[1] + point.y / METERS_PER_DEGREE;
+    return [round6(lon), round6(lat)];
   }
 }
 
-/** Sechs Nachkommastellen entsprechen etwa 10 cm und genügen hier */
+/** Rundet auf sechs Nachkommastellen. Das entspricht etwa 10 cm. */
 export function round6(value: number): number {
-  return Math.round(value * 1e6) / 1e6;
+  return Math.round(value * 1_000_000) / 1_000_000;
 }
 
+/** Abstand zwischen zwei Punkten in Metern (Satz des Pythagoras) */
 export function distance(a: Point, b: Point): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
 }
 
-/** Nächstgelegener Punkt auf der Strecke a–b */
+/**
+ * Punkt auf der Strecke von a nach b.
+ * Anteil 0 ergibt a, Anteil 1 ergibt b, Anteil 0.5 die Mitte.
+ */
+export function pointBetween(a: Point, b: Point, share: number): Point {
+  return {
+    x: a.x + (b.x - a.x) * share,
+    y: a.y + (b.y - a.y) * share,
+  };
+}
+
+/** Sucht auf der Strecke von a nach b die Stelle, die dem Punkt p am nächsten liegt */
 export function closestOnSegment(p: Point, a: Point, b: Point): Point {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const lengthSquared = dx * dx + dy * dy;
-  if (lengthSquared === 0) return a;
-  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / lengthSquared));
-  return { x: a.x + t * dx, y: a.y + t * dy };
+  if (lengthSquared === 0) return a; // Anfang und Ende sind derselbe Punkt
+
+  // Anteil der Strecke, nach dem man dem Punkt p am nächsten ist
+  let share = ((p.x - a.x) * dx + (p.y - a.y) * dy) / lengthSquared;
+  // Die Stelle darf nicht vor dem Anfang oder hinter dem Ende liegen
+  if (share < 0) share = 0;
+  if (share > 1) share = 1;
+  return pointBetween(a, b, share);
 }
 
-/** Schnittpunkt der Strecken a–b und c–d, sonst null */
+/** Schnittpunkt der Strecken a–b und c–d. Ohne Schnittpunkt ist das Ergebnis null. */
 export function intersection(a: Point, b: Point, c: Point, d: Point): Point | null {
   const denominator = (b.x - a.x) * (d.y - c.y) - (b.y - a.y) * (d.x - c.x);
-  if (denominator === 0) return null; // parallel
-  const t = ((c.x - a.x) * (d.y - c.y) - (c.y - a.y) * (d.x - c.x)) / denominator;
-  const u = ((c.x - a.x) * (b.y - a.y) - (c.y - a.y) * (b.x - a.x)) / denominator;
-  if (t < 0 || t > 1 || u < 0 || u > 1) return null;
-  return { x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) };
+  if (denominator === 0) return null; // Die Strecken sind parallel
+
+  // An welcher Stelle (0 bis 1) der beiden Strecken liegt der Schnittpunkt?
+  const shareAB = ((c.x - a.x) * (d.y - c.y) - (c.y - a.y) * (d.x - c.x)) / denominator;
+  const shareCD = ((c.x - a.x) * (b.y - a.y) - (c.y - a.y) * (b.x - a.x)) / denominator;
+  if (shareAB < 0 || shareAB > 1) return null;
+  if (shareCD < 0 || shareCD > 1) return null;
+  return pointBetween(a, b, shareAB);
 }
 
 /**
- * Liegt der Punkt in der Fläche? Es werden die Kreuzungen eines gedachten
- * Strahls mit allen Ringen gezählt. Innere Ringe (Inseln) heben sich dabei
- * von selbst auf.
+ * Liegt der Punkt in der Fläche?
+ *
+ * Man stellt sich einen Strahl vor, der vom Punkt waagrecht nach rechts geht,
+ * und zählt, wie oft er den Rand kreuzt. Ist die Anzahl ungerade, liegt der
+ * Punkt innen. Inseln (innere Ringe) werden dadurch von selbst ausgenommen.
  */
 export function insideRings(p: Point, rings: Point[][]): boolean {
   let inside = false;
   for (const ring of rings) {
-    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-      const a = ring[i]!;
-      const b = ring[j]!;
-      if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) {
-        inside = !inside;
-      }
+    for (let i = 1; i <= ring.length; i++) {
+      const a = ring[i - 1];
+      const b = ring[i % ring.length]; // nach dem letzten Punkt folgt wieder der erste
+      const onDifferentSides = a.y > p.y !== b.y > p.y;
+      if (!onDifferentSides) continue;
+      const crossingX = a.x + ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y);
+      if (p.x < crossingX) inside = !inside;
     }
   }
   return inside;
 }
 
-/** Flächeninhalt eines Rings in Quadratmetern */
+/** Flächeninhalt eines Rings in Quadratmetern (Gaußsche Trapezformel) */
 export function ringArea(ring: Point[]): number {
   let sum = 0;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    sum += ring[j]!.x * ring[i]!.y - ring[i]!.x * ring[j]!.y;
+  for (let i = 1; i <= ring.length; i++) {
+    const a = ring[i - 1];
+    const b = ring[i % ring.length];
+    sum += a.x * b.y - b.x * a.y;
   }
   return Math.abs(sum) / 2;
-}
-
-export interface Segment<T> {
-  a: Point;
-  b: Point;
-  data: T;
-}
-
-/**
- * Räumlicher Index: Strecken werden in ein Raster einsortiert, damit nicht
- * jede Abfrage alle Strecken der Region durchsuchen muss.
- */
-export class SegmentIndex<T> {
-  private readonly cells = new Map<string, Segment<T>[]>();
-
-  constructor(private readonly cellSize = 50) {}
-
-  add(a: Point, b: Point, data: T): void {
-    const segment = { a, b, data };
-    for (const key of this.keys(a, b, 0)) {
-      const cell = this.cells.get(key);
-      if (cell) cell.push(segment);
-      else this.cells.set(key, [segment]);
-    }
-  }
-
-  addLine(line: Point[], data: T): void {
-    for (let i = 1; i < line.length; i++) this.add(line[i - 1]!, line[i]!, data);
-  }
-
-  /** Alle Strecken, die im Umkreis der Strecke a–b liegen könnten */
-  near(a: Point, b: Point, margin: number): Set<Segment<T>> {
-    const found = new Set<Segment<T>>();
-    for (const key of this.keys(a, b, margin)) {
-      for (const segment of this.cells.get(key) ?? []) found.add(segment);
-    }
-    return found;
-  }
-
-  /** Nächstgelegene Strecke innerhalb von maxDistance */
-  nearest(p: Point, maxDistance: number, accept: (data: T) => boolean = () => true) {
-    let best: { point: Point; distance: number; segment: Segment<T> } | null = null;
-    for (const segment of this.near(p, p, maxDistance)) {
-      if (!accept(segment.data)) continue;
-      const point = closestOnSegment(p, segment.a, segment.b);
-      const d = distance(p, point);
-      if (d <= maxDistance && (!best || d < best.distance)) best = { point, distance: d, segment };
-    }
-    return best;
-  }
-
-  /** Rasterzellen, die vom umgebenden Rechteck der Strecke berührt werden */
-  private *keys(a: Point, b: Point, margin: number): Generator<string> {
-    const cell = (v: number) => Math.floor(v / this.cellSize);
-    const x1 = cell(Math.min(a.x, b.x) - margin);
-    const x2 = cell(Math.max(a.x, b.x) + margin);
-    const y1 = cell(Math.min(a.y, b.y) - margin);
-    const y2 = cell(Math.max(a.y, b.y) + margin);
-    for (let x = x1; x <= x2; x++) for (let y = y1; y <= y2; y++) yield `${x}:${y}`;
-  }
 }

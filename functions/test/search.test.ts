@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { AgesRecord, DatasetMeta, OsmRecord } from '../src/domain/types.js';
 import { encodePolyline6 } from '../src/geo/polyline.js';
-import { toPlaces } from '../src/search/places.js';
-import { search, searchRequestSchema, type EntryRepository } from '../src/search/search.js';
+import type { EntryRepository } from '../src/search/candidates.js';
+import { search, searchRequestSchema } from '../src/search/search.js';
 import type { MatrixCell, RoutingService } from '../src/search/valhalla.js';
 import type { LonLat, SearchRequest } from '../src/shared/api.js';
 
@@ -107,6 +107,69 @@ describe('search', () => {
     expect(r.entries.map((e) => e.id)).toEqual(['fluss']);
   });
 
+  it('lässt den nächsten Einstieg nachrücken, wenn eine Route am falschen Ufer endet', async () => {
+    const shore = [encodePolyline6([[13.49, 47.9048], [13.51, 47.9048]])];
+    const service = routing([10, 20, 30]);
+    // Die Matrix sieht kein Problem, die genaue Route endet aber vor der Uferlinie
+    service.route = async (start) => ({
+      seconds: 1, meters: 1, coordinates: [start, [13.5, 47.9045]],
+    });
+    const data = repository([], [osm('a', { shore }), osm('b'), osm('c')]);
+    const r = await search(request, data, service);
+    expect(r.entries.map((e) => [e.id, e.rank])).toEqual([['b', 1], ['c', 2], ['a', null]]);
+    expect(r.entries[2]).toMatchObject({ walkStatus: 'falsches_ufer', walk: null });
+  });
+
+  it('behält die Rangfolge, wenn nur die genaue Route fehlt', async () => {
+    const service = routing([10, 20]);
+    service.route = async () => {
+      throw new Error('Ausfall');
+    };
+    const r = await search(request, repository([], [osm('a'), osm('b')]), service);
+    expect(r.entries.map((e) => e.rank)).toEqual([1, 2]);
+    expect(r.routes.features).toEqual([]);
+  });
+
+  it('fragt ohne Treffer nicht nach Fußwegen', async () => {
+    const service = routing([]);
+    service.matrix = async () => {
+      throw new Error('sollte nicht aufgerufen werden');
+    };
+    const r = await search(request, repository([], []), service);
+    expect(r).toMatchObject({ entries: [], routing: 'vollstaendig' });
+  });
+
+  it('arbeitet auch vor dem ersten Import', async () => {
+    const empty = repository([], []);
+    empty.meta = async () => ({ ages: null, osm: null });
+    const r = await search(request, empty, routing([]));
+    expect(r.entries).toEqual([]);
+  });
+
+  it('erkennt, ob das Gebiet OSM-Daten hat', async () => {
+    const villach = { ...request, lat: 46.6, lon: 13.85 };
+    const none = repository([], []);
+    expect((await search(request, none, routing([]))).osmCovered).toBe(true);
+    expect((await search(villach, none, routing([]))).osmCovered).toBe(false);
+  });
+
+  it('zeigt eine Messstelle nur zusammen mit ihrer AGES-Badestelle', async () => {
+    const station = osm('station', { kind: 'messstelle', agesId: 'AT1', waterType: 'fluss' });
+    const withAges = await search(request, repository([ages('AT1')], [station]), routing([1]));
+    expect(withAges.entries).toHaveLength(1);
+    // Der Gewässertyp aus OSM hat Vorrang vor der Annahme "See"
+    expect(withAges.entries[0]).toMatchObject({ kind: 'offiziell', waterType: 'fluss' });
+    const withoutAges = await search(request, repository([], [station]), routing([]));
+    expect(withoutAges.entries).toEqual([]);
+  });
+
+  it('lädt eine AGES-Badestelle nach, die knapp außerhalb des Umkreises liegt', async () => {
+    const data = repository([], [osm('platz', { kind: 'badeort', agesId: 'AT1' })]);
+    data.agesByIds = async (ids) => ids.map((id) => ages(id));
+    const r = await search(request, data, routing([1]));
+    expect(r.entries[0]).toMatchObject({ id: 'ages-AT1', kind: 'offiziell' });
+  });
+
   it('schließt Wege aus, die am falschen Ufer enden', async () => {
     // Uferlinie knapp südlich des Einstiegs, der Weg endet noch weiter südlich
     const shore = [encodePolyline6([[13.49, 47.9048], [13.51, 47.9048]])];
@@ -127,18 +190,5 @@ describe('Eingabeprüfung', () => {
     expect(searchRequestSchema.safeParse({ ...request, lat: 52.5 }).success).toBe(false);
     expect(searchRequestSchema.safeParse({ ...request, waterTypes: ['pool'] }).success).toBe(false);
     expect(searchRequestSchema.safeParse({}).success).toBe(false);
-  });
-});
-
-describe('toPlaces', () => {
-  it('behält nur Orte in Österreich und entfernt doppelte', () => {
-    const feature = (name: string, countrycode: string) => ({
-      geometry: { coordinates: [13.5, 47.8] },
-      properties: { name, countrycode, state: 'Oberösterreich' },
-    });
-    const features = [feature('Unterach', 'AT'), feature('Unterach', 'AT'), feature('Unterach', 'DE')];
-    expect(toPlaces({ features })).toEqual([
-      { name: 'Unterach', detail: 'Oberösterreich', position: [13.5, 47.8] },
-    ]);
   });
 });

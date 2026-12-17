@@ -1,5 +1,4 @@
 /** Abruf der OSM-Daten über die Overpass API */
-import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
 import { OVERPASS_URL, USER_AGENT, type PilotRegion } from '../config.js';
 
@@ -35,7 +34,17 @@ export interface OverpassResult {
   elements: OsmElement[];
 }
 
+/** Rechteckiger Ausschnitt: [Süd, West, Nord, Ost] in Grad */
 type Bbox = [number, number, number, number];
+
+/** Größte Höhe und Breite einer Kachel in Grad (etwa 10 mal 8 km) */
+const MAX_TILE_HEIGHT = 0.09;
+const MAX_TILE_WIDTH = 0.1;
+
+/** So oft wird eine Abfrage versucht, bevor der Import abbricht */
+const MAX_ATTEMPTS = 10;
+/** Längste Wartezeit zwischen zwei Versuchen in Sekunden */
+const MAX_WAIT_S = 120;
 
 /** Umkreis um Gewässer, in dem Wege und Hindernisse geladen werden */
 const AROUND_M = 60;
@@ -74,23 +83,28 @@ out geom;`;
 
 /** Teilt eine Region in Kacheln, da große Abfragen den Server überfordern */
 export function splitIntoTiles([south, west, north, east]: Bbox): Bbox[] {
-  const rows = Math.ceil((north - south) / 0.09);
-  const columns = Math.ceil((east - west) / 0.1);
+  const rows = Math.ceil((north - south) / MAX_TILE_HEIGHT);
+  const columns = Math.ceil((east - west) / MAX_TILE_WIDTH);
   const height = (north - south) / rows;
   const width = (east - west) / columns;
-  const r = (value: number) => Math.round(value * 1e5) / 1e5;
+
   const tiles: Bbox[] = [];
   for (let row = 0; row < rows; row++) {
     for (let column = 0; column < columns; column++) {
       tiles.push([
-        r(south + row * height),
-        r(west + column * width),
-        r(south + (row + 1) * height),
-        r(west + (column + 1) * width),
+        round5(south + row * height),
+        round5(west + column * width),
+        round5(south + (row + 1) * height),
+        round5(west + (column + 1) * width),
       ]);
     }
   }
   return tiles;
+}
+
+/** Rundet auf fünf Nachkommastellen (etwa 1 m) */
+function round5(value: number): number {
+  return Math.round(value * 100_000) / 100_000;
 }
 
 /** Prüft das Format der Antwort und erkennt unvollständige Ergebnisse */
@@ -121,47 +135,79 @@ export async function fetchRegion(
 ): Promise<OverpassResult> {
   const elements = new Map<string, OsmElement>();
   const tiles = splitIntoTiles(region.bbox);
-  let timestamp = '';
+  let oldestTimestamp = '';
 
-  for (const [index, tile] of tiles.entries()) {
-    log(`${region.name}: Kachel ${index + 1} von ${tiles.length}`);
-    // Die Koordinaten im Namen verhindern Verwechslungen nach einer Änderung der Region
-    const name = `${region.id}_${tile.join('_')}.json`;
-    const cached = await cache.load(name);
-    const text = cached ?? (await fetchWithRetry(buildQuery(tile), log));
-    const result = parseOverpass(JSON.parse(text));
-    if (!cached) await cache.save(name, text);
-    for (const element of result.elements) elements.set(`${element.type}/${element.id}`, element);
+  for (let i = 0; i < tiles.length; i++) {
+    log(`${region.name}: Kachel ${i + 1} von ${tiles.length}`);
+    const tile = await loadTile(region.id, tiles[i], log, cache);
+    // Die Map enthält jede Kennung nur einmal, doppelte Objekte fallen weg
+    for (const element of tile.elements) {
+      elements.set(`${element.type}/${element.id}`, element);
+    }
     // Der älteste Stand aller Kacheln gilt für die ganze Region
-    if (!timestamp || result.timestamp < timestamp) timestamp = result.timestamp;
+    if (oldestTimestamp === '' || tile.timestamp < oldestTimestamp) {
+      oldestTimestamp = tile.timestamp;
+    }
   }
-  return { timestamp, elements: [...elements.values()] };
+  return { timestamp: oldestTimestamp, elements: [...elements.values()] };
+}
+
+/** Holt eine Kachel aus der Ablage oder, falls sie dort fehlt, von Overpass */
+async function loadTile(
+  regionId: string,
+  bbox: Bbox,
+  log: (message: string) => void,
+  cache: TileCache,
+): Promise<OverpassResult> {
+  // Die Koordinaten im Namen verhindern Verwechslungen nach einer Änderung der Region
+  const name = `${regionId}_${bbox.join('_')}.json`;
+  const cached = await cache.load(name);
+  if (cached !== null) return parseOverpass(JSON.parse(cached));
+
+  const text = await fetchWithRetry(buildQuery(bbox), log);
+  const result = parseOverpass(JSON.parse(text)); // erst prüfen, dann ablegen
+  await cache.save(name, text);
+  return result;
 }
 
 /**
  * Der öffentliche Server ist oft ausgelastet. Er bittet darum, Anfragen mit
- * wachsendem Abstand zu wiederholen.
+ * wachsendem Abstand zu wiederholen: nach 5, 10, 20, 40 ... Sekunden.
  */
 async function fetchWithRetry(query: string, log: (message: string) => void): Promise<string> {
-  const attempts = 10;
-  for (let attempt = 1; ; attempt++) {
+  let waitSeconds = 5;
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     try {
-      const response = await fetch(OVERPASS_URL, {
-        method: 'POST',
-        headers: { 'User-Agent': USER_AGENT },
-        body: new URLSearchParams({ data: query }),
-        signal: AbortSignal.timeout(300_000),
-      });
-      const text = await response.text();
-      if (response.ok && text.trimStart().startsWith('{')) return text;
-      throw new Error(`HTTP ${response.status}`);
+      return await fetchOnce(query);
     } catch (error) {
-      if (attempt === attempts) {
-        throw new Error(`Overpass nach ${attempts} Versuchen nicht erreichbar: ${error}`);
-      }
-      const seconds = Math.min(120, 5 * 2 ** (attempt - 1));
-      log(`Overpass: ${error}. Neuer Versuch in ${seconds} s`);
-      await sleep(seconds * 1000);
+      lastError = error;
+    }
+    if (attempt < MAX_ATTEMPTS) {
+      log(`Overpass: ${lastError}. Neuer Versuch in ${waitSeconds} s`);
+      await sleep(waitSeconds * 1000);
+      waitSeconds = Math.min(MAX_WAIT_S, waitSeconds * 2);
     }
   }
+  throw new Error(`Overpass nach ${MAX_ATTEMPTS} Versuchen nicht erreichbar: ${lastError}`);
+}
+
+/** Schickt eine Abfrage an Overpass und liefert die Antwort als Text */
+async function fetchOnce(query: string): Promise<string> {
+  const response = await fetch(OVERPASS_URL, {
+    method: 'POST',
+    headers: { 'User-Agent': USER_AGENT },
+    body: new URLSearchParams({ data: query }),
+    signal: AbortSignal.timeout(300_000),
+  });
+  const text = await response.text();
+  // Bei Überlastung kommt manchmal eine HTML-Seite statt der Daten
+  const isJson = text.trimStart().startsWith('{');
+  if (!response.ok || !isJson) throw new Error(`HTTP ${response.status}`);
+  return text;
+}
+
+/** Wartet die angegebene Zeit in Millisekunden */
+function sleep(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }

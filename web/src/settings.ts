@@ -23,25 +23,36 @@ export const DEFAULT_SETTINGS: Settings = {
 const STORAGE_KEY = 'badestellen-finder.settings';
 const WATER_TYPES: WaterType[] = ['see', 'meer', 'fluss'];
 
-/** Liest gespeicherte Einstellungen. Unbrauchbare Werte werden ersetzt. */
+/** Wandelt den gespeicherten Text um. Unbrauchbare Werte werden durch Startwerte ersetzt. */
 export function parseSettings(text: string | null): Settings {
+  let saved: Partial<Record<keyof Settings, unknown>> | null;
   try {
-    const raw = JSON.parse(text ?? '') as Partial<Settings>;
-    const flag = (key: 'officialOnly' | 'showTemperature' | 'showRoutes') =>
-      typeof raw[key] === 'boolean' ? raw[key] : DEFAULT_SETTINGS[key];
-    return {
-      officialOnly: flag('officialOnly'),
-      showTemperature: flag('showTemperature'),
-      showRoutes: flag('showRoutes'),
-      waterTypes: Array.isArray(raw.waterTypes)
-        ? WATER_TYPES.filter((type) => raw.waterTypes!.includes(type))
-        : DEFAULT_SETTINGS.waterTypes,
-    };
+    saved = JSON.parse(text ?? 'null');
   } catch {
-    return DEFAULT_SETTINGS;
+    return DEFAULT_SETTINGS; // kein gültiges JSON
   }
+  if (saved === null || typeof saved !== 'object') return DEFAULT_SETTINGS;
+
+  return {
+    officialOnly: booleanOr(saved.officialOnly, DEFAULT_SETTINGS.officialOnly),
+    waterTypes: waterTypesOr(saved.waterTypes, DEFAULT_SETTINGS.waterTypes),
+    showTemperature: booleanOr(saved.showTemperature, DEFAULT_SETTINGS.showTemperature),
+    showRoutes: booleanOr(saved.showRoutes, DEFAULT_SETTINGS.showRoutes),
+  };
 }
 
+/** Liefert den Wert, wenn er true oder false ist, sonst den Ersatz */
+function booleanOr(value: unknown, fallback: boolean): boolean {
+  return typeof value === 'boolean' ? value : fallback;
+}
+
+/** Liefert alle bekannten Gewässertypen aus der Liste. Ist es keine Liste, gilt der Ersatz. */
+function waterTypesOr(value: unknown, fallback: WaterType[]): WaterType[] {
+  if (!Array.isArray(value)) return fallback;
+  return WATER_TYPES.filter((type) => value.includes(type));
+}
+
+/** Liest die Einstellungen aus dem Speicher des Browsers */
 export function loadSettings(): Settings {
   try {
     return parseSettings(localStorage.getItem(STORAGE_KEY));
@@ -50,6 +61,7 @@ export function loadSettings(): Settings {
   }
 }
 
+/** Speichert die Einstellungen im Browser */
 export function saveSettings(settings: Settings): void {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));

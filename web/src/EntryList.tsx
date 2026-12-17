@@ -23,25 +23,62 @@ interface Props {
   onShowAll: () => void;
 }
 
+/** Liste mit den zwei schnellsten Einstiegen oben und allen weiteren darunter */
 export function EntryList({ result, officialOnly, showTemperature, onSelect, onShowAll }: Props) {
+  /** So viele weitere Einstiege sind gerade sichtbar */
   const [limit, setLimit] = useState(PAGE_SIZE);
+
+  // Nach einer neuen Suche wieder mit der ersten Seite beginnen
   useEffect(() => setLimit(PAGE_SIZE), [result]);
 
   const best = result.entries.filter((entry) => entry.rank !== null);
   const others = result.entries.filter((entry) => entry.rank === null);
-  const items = (entries: ResultEntry[]) => (
-    <ul className="entries">
-      {entries.map((entry) => (
-        <EntryItem
-          key={entry.id}
-          entry={entry}
-          showTemperature={showTemperature}
-          onSelect={() => onSelect(entry.id)}
-        />
-      ))}
-    </ul>
-  );
+  const visibleOthers = others.slice(0, limit);
 
+  return (
+    <>
+      <Notices result={result} officialOnly={officialOnly} />
+
+      {result.entries.length === 0 && (
+        <div className="empty-state">
+          <p>Im Umkreis von 5 km wurde kein passender Einstieg gefunden.</p>
+          {officialOnly && (
+            <button type="button" className="primary" onClick={onShowAll}>
+              Alle Gewässer anzeigen
+            </button>
+          )}
+        </div>
+      )}
+
+      {best.length > 0 && (
+        <>
+          <h2>
+            <Icon name="swimmer" /> Am schnellsten erreichbar
+          </h2>
+          <Entries entries={best} showTemperature={showTemperature} onSelect={onSelect} />
+        </>
+      )}
+
+      {others.length > 0 && (
+        <>
+          <h2>
+            {best.length > 0 ? 'Weitere Einstiege' : 'Mögliche Einstiege'}{' '}
+            <span className="count">{others.length}</span>
+          </h2>
+          <Entries entries={visibleOthers} showTemperature={showTemperature} onSelect={onSelect} />
+          {others.length > limit && (
+            <button type="button" className="more" onClick={() => setLimit(limit + PAGE_SIZE)}>
+              Weitere anzeigen
+            </button>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
+/** Hinweise, wenn Gehzeiten fehlen oder das Gebiet nicht vollständig erfasst ist */
+function Notices({ result, officialOnly }: { result: SearchResponse; officialOnly: boolean }) {
   return (
     <>
       {result.routing === 'ausgefallen' && (
@@ -62,89 +99,84 @@ export function EntryList({ result, officialOnly, showTemperature, onSelect, onS
           Wien). Angezeigt werden nur offizielle Badestellen.
         </p>
       )}
-
-      {result.entries.length === 0 && (
-        <div className="empty-state">
-          <p>Im Umkreis von 5 km wurde kein passender Einstieg gefunden.</p>
-          {officialOnly && (
-            <button type="button" className="primary" onClick={onShowAll}>
-              Alle Gewässer anzeigen
-            </button>
-          )}
-        </div>
-      )}
-
-      {best.length > 0 && (
-        <>
-          <h2>
-            <Icon name="swimmer" /> Am schnellsten erreichbar
-          </h2>
-          {items(best)}
-        </>
-      )}
-      {others.length > 0 && (
-        <>
-          <h2>
-            {best.length > 0 ? 'Weitere Einstiege' : 'Mögliche Einstiege'}{' '}
-            <span className="count">{others.length}</span>
-          </h2>
-          {items(others.slice(0, limit))}
-          {others.length > limit && (
-            <button type="button" className="more" onClick={() => setLimit(limit + PAGE_SIZE)}>
-              Weitere anzeigen
-            </button>
-          )}
-        </>
-      )}
     </>
   );
 }
 
-interface ItemProps {
-  entry: ResultEntry;
+interface EntriesProps {
+  entries: ResultEntry[];
   showTemperature: boolean;
-  onSelect: () => void;
+  onSelect: (id: string) => void;
 }
 
-function EntryItem({ entry, showTemperature, onSelect }: ItemProps) {
-  const temperature = showTemperature ? latestTemperature(entry) : null;
+/** Stellt mehrere Einstiege untereinander dar */
+function Entries({ entries, showTemperature, onSelect }: EntriesProps) {
   return (
-    <li>
-      <button type="button" className={`entry ${entry.kind}`} onClick={onSelect}>
-        <span className="badge">
-          <Icon name={entry.kind === 'zugang' ? 'drop' : 'swimmer'} />
-        </span>
-        <span className="entry-text">
-          <strong>{entry.name}</strong>
-          <small>{KIND_LABELS[entry.kind]}</small>
-          {entry.closure && <small className="closed">Gesperrt</small>}
-          {!entry.closure && entry.access === 'gesperrt' && (
-            <small className="closed">Nicht öffentlich zugänglich</small>
-          )}
-        </span>
-        <span className="entry-values">
-          {entry.walk ? (
-            <span>
-              <Icon name="walk" />
-              {formatDistance(entry.walk.meters)} · {formatDuration(entry.walk.seconds)}
+    <ul className="entries">
+      {entries.map((entry) => (
+        <li key={entry.id}>
+          <button type="button" className={`entry ${entry.kind}`} onClick={() => onSelect(entry.id)}>
+            <span className="badge">
+              <Icon name={entry.kind === 'zugang' ? 'drop' : 'swimmer'} />
             </span>
-          ) : (
-            <span className="muted">
-              {walkStatusText(entry)}
-              <br />
-              {formatDistance(entry.distanceM)} Luftlinie
+            <EntryText entry={entry} />
+            <span className="entry-values">
+              <WalkValue entry={entry} />
+              {showTemperature && <TemperatureValue entry={entry} />}
             </span>
-          )}
-          {temperature && (
-            <span>
-              <Icon name="temperature" />
-              {formatTemperature(temperature.value)}
-              <small>{formatDate(temperature.date)}</small>
-            </span>
-          )}
-        </span>
-        <Icon name="next" />
-      </button>
-    </li>
+            <Icon name="next" />
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Name und Art des Einstiegs, bei Bedarf mit einem Hinweis auf eine Sperre */
+function EntryText({ entry }: { entry: ResultEntry }) {
+  let warning: string | null = null;
+  if (entry.closure) {
+    warning = 'Gesperrt';
+  } else if (entry.access === 'gesperrt') {
+    warning = 'Nicht öffentlich zugänglich';
+  }
+  return (
+    <span className="entry-text">
+      <strong>{entry.name}</strong>
+      <small>{KIND_LABELS[entry.kind]}</small>
+      {warning && <small className="closed">{warning}</small>}
+    </span>
+  );
+}
+
+/** Länge und Dauer des Fußwegs, ersatzweise die Luftlinie */
+function WalkValue({ entry }: { entry: ResultEntry }) {
+  if (entry.walk) {
+    return (
+      <span>
+        <Icon name="walk" />
+        {formatDistance(entry.walk.meters)} · {formatDuration(entry.walk.seconds)}
+      </span>
+    );
+  }
+  return (
+    <span className="muted">
+      {walkStatusText(entry)}
+      <br />
+      {formatDistance(entry.distanceM)} Luftlinie
+    </span>
+  );
+}
+
+/** Zuletzt gemessene Wassertemperatur mit Datum */
+function TemperatureValue({ entry }: { entry: ResultEntry }) {
+  const temperature = latestTemperature(entry);
+  if (!temperature) return null;
+  return (
+    <span>
+      <Icon name="temperature" />
+      {formatTemperature(temperature.value)}
+      <small>{formatDate(temperature.date)}</small>
+    </span>
   );
 }

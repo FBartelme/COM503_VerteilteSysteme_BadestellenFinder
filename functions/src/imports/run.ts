@@ -6,6 +6,7 @@ import type { DatasetMeta, OsmRecord } from '../domain/types.js';
 import { deriveEntries } from '../osm/derive.js';
 import { fetchRegion } from '../osm/overpass.js';
 
+/** Funktion, die Meldungen ausgibt, z. B. console.log */
 type Log = (message: string) => void;
 
 /** So lange dürfen Kacheln eines abgebrochenen Imports weiterverwendet werden */
@@ -16,29 +17,35 @@ export async function importAges(store: Store, log: Log): Promise<DatasetMeta> {
   const importedAt = new Date().toISOString();
   const importId = createImportId('ages', importedAt);
 
+  // 1. Datei laden und die Rohdaten aufbewahren
+  const { text, sourceTime } = await downloadAges(importedAt);
+  await store.saveFile('ages', importId, 'badegewaesser_db.json', text);
+
+  // 2. Inhalt prüfen und umwandeln
+  const { records, warnings } = parseAges(JSON.parse(text));
+  await assertPlausible(store, 'ages', records.length);
+  for (const warning of warnings) log(`AGES: ${warning}`);
+
+  // 3. Als neuen Datenstand freigeben
+  const meta: DatasetMeta = { importId, sourceTime, importedAt, count: records.length, warnings };
+  const entries = records.map((record) => ({ id: record.agesId, data: record }));
+  await store.publish('ages', entries, meta);
+  log(`AGES: ${records.length} Badestellen übernommen, ${warnings.length} Hinweise`);
+  return meta;
+}
+
+/** Lädt die AGES-Datei und stellt fest, wann sie zuletzt geändert wurde */
+async function downloadAges(importedAt: string): Promise<{ text: string; sourceTime: string }> {
   const response = await fetch(AGES_URL, {
     headers: { 'User-Agent': USER_AGENT },
     signal: AbortSignal.timeout(60_000),
   });
   if (!response.ok) throw new Error(`AGES: HTTP ${response.status}`);
   const text = await response.text();
-  // Stand der Quelle: Zeitpunkt, zu dem die AGES die Datei zuletzt geändert hat
-  const modified = response.headers.get('last-modified');
-  const sourceTime = modified ? new Date(modified).toISOString() : importedAt;
 
-  await store.saveFile('ages', importId, 'badegewaesser_db.json', text);
-  const { records, warnings } = parseAges(JSON.parse(text));
-  await assertPlausible(store, 'ages', records.length);
-  warnings.forEach((warning) => log(`AGES: ${warning}`));
-
-  const meta = { importId, sourceTime, importedAt, count: records.length, warnings };
-  await store.publish(
-    'ages',
-    records.map((data) => ({ id: data.agesId, data })),
-    meta,
-  );
-  log(`AGES: ${records.length} Badestellen übernommen, ${warnings.length} Hinweise`);
-  return meta;
+  const lastModified = response.headers.get('last-modified');
+  const sourceTime = lastModified ? new Date(lastModified).toISOString() : importedAt;
+  return { text, sourceTime };
 }
 
 /** OSM: Pilotregionen laden, Einstiege ableiten und freigeben */
@@ -49,29 +56,35 @@ export async function importOsm(store: Store, log: Log): Promise<DatasetMeta> {
   if (stations.length === 0) log('OSM: keine AGES-Daten vorhanden, Zuordnung entfällt');
 
   const tiles = store.osmTiles(TILE_MAX_AGE_HOURS);
-  const entries = new Map<string, OsmRecord>();
+  const recordsById = new Map<string, OsmRecord>(); // jede ID nur einmal
   let sourceTime = '';
+
   for (const region of PILOT_REGIONS) {
     const { elements, timestamp } = await fetchRegion(region, log, tiles);
     const { records, waters } = deriveEntries(elements, stations);
     await store.saveFile('osm', importId, `gewaesser/${region.id}.geojson`, JSON.stringify(waters));
-    for (const record of records) entries.set(record.id, record);
-    if (!sourceTime || timestamp < sourceTime) sourceTime = timestamp;
+    for (const record of records) recordsById.set(record.id, record);
+    // Der älteste Stand aller Regionen gilt für den ganzen Import
+    if (sourceTime === '' || timestamp < sourceTime) sourceTime = timestamp;
     log(`OSM: ${region.name}: ${records.length} Einträge abgeleitet`);
   }
-  await assertPlausible(store, 'osm', entries.size);
 
-  const meta = { importId, sourceTime, importedAt, count: entries.size, warnings: [] };
-  await store.publish(
-    'osm',
-    [...entries].map(([id, data]) => ({ id, data })),
-    meta,
-  );
-  log(`OSM: ${entries.size} Einträge übernommen`);
+  const records = [...recordsById.values()];
+  await assertPlausible(store, 'osm', records.length);
+  const meta: DatasetMeta = {
+    importId,
+    sourceTime,
+    importedAt,
+    count: records.length,
+    warnings: [],
+  };
+  const entries = records.map((record) => ({ id: record.id, data: record }));
+  await store.publish('osm', entries, meta);
+  log(`OSM: ${records.length} Einträge übernommen`);
   return meta;
 }
 
-/** z. B. "ages-2026-12-15T18-30-00" */
+/** Erzeugt die Kennung eines Imports, z. B. "ages-2026-12-15T18-30-00" */
 function createImportId(source: SourceName, time: string): string {
   return `${source}-${time.slice(0, 19).replaceAll(':', '-')}`;
 }
@@ -81,7 +94,8 @@ function createImportId(source: SourceName, time: string): string {
  * nicht einmal halb so groß wie der bisherige, bleibt der alte gültig.
  */
 async function assertPlausible(store: Store, source: SourceName, count: number): Promise<void> {
-  const previous = (await store.sourceMeta(source))?.count ?? 0;
+  const currentMeta = await store.sourceMeta(source);
+  const previous = currentMeta ? currentMeta.count : 0;
   if (count === 0 || count < previous / 2) {
     throw new Error(`${source}: nur ${count} Einträge (bisher ${previous}), Import verworfen`);
   }

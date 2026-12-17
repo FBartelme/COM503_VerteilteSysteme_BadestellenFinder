@@ -21,6 +21,7 @@ const PATHS = {
 
 export type IconName = keyof typeof PATHS;
 
+/** Zeichnet ein Symbol aus der Liste oben */
 export function Icon({ name }: { name: IconName }) {
   return (
     <svg className="icon" viewBox="0 0 24 24" aria-hidden="true">
