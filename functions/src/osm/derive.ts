@@ -15,7 +15,7 @@ import { Projection } from '../geo/geometry.js';
 import type { LonLat } from '../shared/api.js';
 import { findAccesses } from './accesses.js';
 import { findBathingPlaces } from './bathing.js';
-import type { Candidate } from './candidate.js';
+import type { DerivedEntry } from './derivedEntry.js';
 import { toFeature, type OsmFeature } from './geojson.js';
 import { matchStations } from './match.js';
 import { ObstacleMap } from './obstacles.js';
@@ -66,21 +66,21 @@ function toFeatures(elements: OsmElement[]): OsmFeature[] {
 }
 
 /** Wandelt einen gefundenen Einstieg in einen Datensatz für die Datenbank um */
-function toRecord(candidate: Candidate, projection: Projection, waters: WaterMap): OsmRecord {
-  const [lon, lat] = projection.toLonLat(candidate.position);
+function toRecord(entry: DerivedEntry, projection: Projection, waters: WaterMap): OsmRecord {
+  const [lon, lat] = projection.toLonLat(entry.position);
   return {
-    id: candidate.id,
-    kind: candidate.kind,
-    name: candidate.name,
-    waterType: candidate.water.type,
-    waterName: candidate.water.name,
+    id: entry.id,
+    kind: entry.kind,
+    name: entry.name,
+    waterType: entry.water.type,
+    waterName: entry.water.name,
     lat,
     lon,
     geohash: geohashForLocation([lat, lon]),
-    access: candidate.access,
-    accessNote: candidate.accessNote,
+    access: entry.access,
+    accessNote: entry.accessNote,
     agesId: null,
-    shore: waters.shoreAround(candidate.position, projection),
+    shore: waters.shoreAround(entry.position, projection),
   };
 }
 
@@ -98,7 +98,7 @@ function supplementStations(
     const supplement = supplementStation(station, projection, waters);
     if (!supplement) continue;
 
-    const record = toRecord(supplement.candidate, projection, waters);
+    const record = toRecord(supplement.entry, projection, waters);
     record.agesId = supplement.agesId;
     // Ohne Uferverlauf gilt die Uferseite bei der Suche als ungeprüft
     if (!supplement.bankKnown) record.shore = [];

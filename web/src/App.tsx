@@ -1,19 +1,21 @@
 /** Hauptansicht: verbindet Startpunkt, Einstellungen, Suche, Karte und Liste */
 import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import type { LonLat, Place } from '@shared/api';
-import { EntryDetail } from './EntryDetail';
-import { EntryList } from './EntryList';
-import { ErrorBoundary } from './ErrorBoundary';
-import { Icon, Logo } from './Icons';
-import { PlaceSearch } from './PlaceSearch';
-import { SettingsView } from './SettingsView';
-import { useBackButton } from './android';
-import { loadSettings, saveSettings } from './settings';
-import { useLocation } from './useLocation';
-import { useSearch } from './useSearch';
+import { SEARCH_RADIUS_M } from '@shared/constants';
+import { EntryDetail } from './components/EntryDetail';
+import { EntryList } from './components/EntryList';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { Icon, Logo } from './components/Icons';
+import { PlaceSearch } from './components/PlaceSearch';
+import { SettingsView } from './components/SettingsView';
+import { useBackButton } from './services/android';
+import { loadSettings, saveSettings } from './services/settings';
+import { useLocation } from './hooks/useLocation';
+import { useSearch } from './hooks/useSearch';
+import { formatDistance } from './utils/format';
 
 // Die Karte wird getrennt geladen, damit Suche und Liste sofort bereitstehen
-const MapView = lazy(() => import('./MapView'));
+const MapView = lazy(() => import('./map/MapView'));
 
 /** Startpunkt der Suche mit der Bezeichnung für das Eingabefeld */
 interface Start {
@@ -175,7 +177,7 @@ function Welcome({ locating, onLocate }: { locating: boolean; onLocate: () => vo
       <h2>Wo möchtest du schwimmen?</h2>
       <p>
         Gib einen Ort ein, tippe auf die Karte oder verwende deinen Standort. Gesucht wird im
-        Umkreis von 5 km.
+        Umkreis von {formatDistance(SEARCH_RADIUS_M)}.
       </p>
       <button type="button" className="primary" disabled={locating} onClick={onLocate}>
         <Icon name="locate" />

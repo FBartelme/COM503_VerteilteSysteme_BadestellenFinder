@@ -96,15 +96,18 @@ export interface RouteFeature {
   geometry: { type: 'LineString'; coordinates: LonLat[] };
 }
 
+/**
+ * Wie vollständig die Gehzeiten einer Suche sind:
+ * - vollstaendig: alle Gehzeiten berechnet, Reihenfolge ist endgültig
+ * - teilweise:    nur ein Teil berechnet, daher keine Rangfolge
+ * - ausgefallen:  Valhalla nicht erreichbar, Sortierung nach Luftlinie
+ */
+export type RoutingStatus = 'vollstaendig' | 'teilweise' | 'ausgefallen';
+
 export interface SearchResponse {
   start: LonLat;
   radiusM: number;
-  /**
-   * vollstaendig: alle Gehzeiten berechnet, Reihenfolge ist endgültig
-   * teilweise:    nur ein Teil berechnet, daher keine Rangfolge
-   * ausgefallen:  Valhalla nicht erreichbar, Sortierung nach Luftlinie
-   */
-  routing: 'vollstaendig' | 'teilweise' | 'ausgefallen';
+  routing: RoutingStatus;
   entries: ResultEntry[];
   routes: { type: 'FeatureCollection'; features: RouteFeature[] };
   /** Liegt der Startpunkt in einem Gebiet mit importierten OSM-Daten? */

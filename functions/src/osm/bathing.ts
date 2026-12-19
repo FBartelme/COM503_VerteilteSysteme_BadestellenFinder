@@ -1,7 +1,7 @@
 /** Übernimmt Badeorte und Strände, die in OpenStreetMap eingetragen sind */
 import { distance, type Point, type Projection } from '../geo/geometry.js';
 import type { LonLat } from '../shared/api.js';
-import type { Candidate } from './candidate.js';
+import type { DerivedEntry } from './derivedEntry.js';
 import type { OsmFeature, OsmGeometry } from './geojson.js';
 import { describeAccess, type Tags } from './tags.js';
 import type { Shore, WaterMap } from './water.js';
@@ -19,7 +19,7 @@ const SAME_PLACE_OTHER_NAME_M = 15;
 const SAME_PLACE_UNNAMED_M = 60;
 
 /** Badeort mit den Angaben, die zum Aussortieren doppelter Einträge nötig sind */
-interface BathingPlace extends Candidate {
+interface BathingPlace extends DerivedEntry {
   /** Vorrang bei mehrfach erfassten Badeorten: kleinere Zahl gewinnt */
   priority: number;
   /** Name laut OSM, sonst null */
@@ -37,7 +37,7 @@ export function findBathingPlaces(
   features: OsmFeature[],
   projection: Projection,
   waters: WaterMap,
-): Candidate[] {
+): DerivedEntry[] {
   const places: BathingPlace[] = [];
   for (const feature of features) {
     const place = toBathingPlace(feature, projection, waters);

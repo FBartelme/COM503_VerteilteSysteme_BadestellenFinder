@@ -11,7 +11,7 @@ import type { SearchRequest, SearchResponse } from '@shared/api';
 import { App } from '../src/App';
 import { createEntry, createResponse } from './sampleData';
 
-vi.mock('../src/MapView', () => ({
+vi.mock('../src/map/MapView', () => ({
   default: () => <div>Karte</div>,
 }));
 

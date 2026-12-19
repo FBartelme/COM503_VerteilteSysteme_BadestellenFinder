@@ -1,7 +1,7 @@
 /** Zentrale Einstellungen des Backends */
 
-/** Suchradius laut Konzept: 5 km Luftlinie */
-export const SEARCH_RADIUS_M = 5000;
+// Werte, die auch die App braucht, stehen in shared/constants.ts
+export { AUSTRIA, SEARCH_RADIUS_M } from './shared/constants.js';
 
 /** Region der Cloud Functions (Frankfurt) */
 export const REGION = 'europe-west3';
@@ -15,13 +15,15 @@ export const MATRIX_CHUNK_SIZE = 50;
 /** Zeitlimit für einen einzelnen Aufruf von Valhalla bzw. Photon */
 export const SERVICE_TIMEOUT_MS = 10_000;
 
-/** Grobe Grenzen von Österreich zur Prüfung von Koordinaten */
-export const AUSTRIA = { south: 46.3, north: 49.1, west: 9.4, east: 17.2 };
-
+/** Datei der AGES mit allen Badestellen und Messwerten */
 export const AGES_URL = 'https://www.ages.at/typo3temp/badegewaesser_db.json';
+/** Seite der AGES, auf die die App als Quelle verweist */
 export const AGES_PAGE = 'https://www.ages.at/umwelt/wasser/badegewaesser-monitoring';
+/** Öffentlicher Server für Abfragen der OSM-Daten */
 export const OVERPASS_URL = 'https://overpass-api.de/api/interpreter';
+/** Lizenzseite von OpenStreetMap, auf die die App als Quelle verweist */
 export const OSM_PAGE = 'https://www.openstreetmap.org/copyright';
+/** Ortssuche auf Basis von OpenStreetMap */
 export const PHOTON_URL = 'https://photon.komoot.io/api/';
 
 /** Allgemeine Kennung gegenüber den externen Diensten */

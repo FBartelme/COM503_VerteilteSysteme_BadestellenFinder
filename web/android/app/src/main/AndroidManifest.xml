@@ -2,13 +2,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!--
-      usesCleartextTraffic: Das Backend läuft vorläufig auf dem eigenen Rechner
-      im WLAN und hat dort kein HTTPS. Nach dem Umzug zu Firebase auf "false"
-      stellen.
+      usesCleartextTraffic: Unverschlüsseltes HTTP ist nur in der Debug-Version
+      erlaubt, weil das Backend dort auf dem eigenen Rechner im WLAN läuft. Die
+      Store-Version erlaubt nur HTTPS. Der Wert steht in app/build.gradle.
     -->
     <application
         android:allowBackup="false"
-        android:usesCleartextTraffic="true"
+        android:usesCleartextTraffic="${usesCleartextTraffic}"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"

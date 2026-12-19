@@ -8,6 +8,7 @@ import { onSchedule } from 'firebase-functions/scheduler';
 import { REGION } from './config.js';
 import { Store } from './data/store.js';
 import { importAges, importOsm } from './imports/run.js';
+import { RateLimiter } from './rateLimit.js';
 import { findPlaces, placeQuerySchema } from './search/places.js';
 import { search as runSearch, searchRequestSchema } from './search/search.js';
 import { ValhallaClient } from './search/valhalla.js';
@@ -21,6 +22,11 @@ setGlobalOptions({ region: REGION, maxInstances: 10 });
 const valhallaUrl = defineString('VALHALLA_URL');
 
 type Response = Parameters<Parameters<typeof onRequest>[0]>[1];
+
+/** Höchstens 30 Suchen pro Minute und Absender. Ein Mensch braucht weit weniger. */
+const searchLimiter = new RateLimiter(30, 60_000);
+/** Die Ortssuche fragt beim Tippen öfter, daher höchstens 60 Anfragen pro Minute */
+const placesLimiter = new RateLimiter(60, 60_000);
 
 /** Antwortet mit einer Fehlermeldung, die die App anzeigen kann */
 function fail(response: Response, status: number, error: string): void {
@@ -39,6 +45,19 @@ function allowMethod(request: Request, response: Response, method: 'GET' | 'POST
 }
 
 /**
+ * Zählt die Anfrage und lehnt sie ab, wenn der Absender zu viele gestellt hat.
+ * Absender ist die IP-Adresse. Sie wird nur im Arbeitsspeicher gezählt und
+ * nach einer Minute verworfen. Bei false ist die Antwort schon gesendet.
+ */
+function allowRate(request: Request, response: Response, limiter: RateLimiter): boolean {
+  const sender = request.ip ?? 'unbekannt';
+  if (limiter.allow(sender)) return true;
+  response.set('Retry-After', String(limiter.secondsUntilReset(sender)));
+  fail(response, 429, 'Zu viele Anfragen. Bitte kurz warten und erneut versuchen.');
+  return false;
+}
+
+/**
  * POST /api/search: Einstiege im Umkreis mit Gehzeiten und zwei Routen.
  * Standort und Filter werden weder gespeichert noch protokolliert.
  */
@@ -46,6 +65,7 @@ export const search = onRequest(
   { memory: '512MiB', timeoutSeconds: 60 },
   async (request, response) => {
     if (!allowMethod(request, response, 'POST')) return;
+    if (!allowRate(request, response, searchLimiter)) return;
     const input = searchRequestSchema.safeParse(request.body);
     if (!input.success) {
       fail(response, 400, 'Ungültige Anfrage. Der Startpunkt muss in Österreich liegen.');
@@ -65,6 +85,7 @@ export const search = onRequest(
 /** GET /api/places?q=...: Vorschläge für die Ortseingabe */
 export const places = onRequest(async (request, response) => {
   if (!allowMethod(request, response, 'GET')) return;
+  if (!allowRate(request, response, placesLimiter)) return;
   const query = placeQuerySchema.safeParse(request.query.q);
   if (!query.success) {
     fail(response, 400, 'Bitte zwischen 2 und 100 Zeichen eingeben.');

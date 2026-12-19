@@ -1,16 +1,17 @@
 /** Ablauf der Datenimporte. Wird von den Cloud Functions und lokal genutzt. */
 import { parseAges } from '../ages/parse.js';
-import { AGES_URL, PILOT_REGIONS, USER_AGENT } from '../config.js';
-import type { SourceName, Store } from '../data/store.js';
-import type { DatasetMeta, OsmRecord } from '../domain/types.js';
+import { AGES_URL, PILOT_REGIONS } from '../config.js';
+import type { Store } from '../data/store.js';
+import type { DatasetMeta, Log, OsmRecord, SourceName } from '../domain/types.js';
+import { fetchExternal } from '../http.js';
 import { deriveEntries } from '../osm/derive.js';
 import { fetchRegion } from '../osm/overpass.js';
 
-/** Funktion, die Meldungen ausgibt, z. B. console.log */
-type Log = (message: string) => void;
-
 /** So lange dürfen Kacheln eines abgebrochenen Imports weiterverwendet werden */
 const TILE_MAX_AGE_HOURS = 24;
+
+/** Längste Wartezeit auf die AGES-Datei (rund 2 MB) */
+const AGES_TIMEOUT_MS = 60_000;
 
 /** AGES: Datei laden, prüfen und als neuen Datenstand freigeben */
 export async function importAges(store: Store, log: Log): Promise<DatasetMeta> {
@@ -36,10 +37,7 @@ export async function importAges(store: Store, log: Log): Promise<DatasetMeta> {
 
 /** Lädt die AGES-Datei und stellt fest, wann sie zuletzt geändert wurde */
 async function downloadAges(importedAt: string): Promise<{ text: string; sourceTime: string }> {
-  const response = await fetch(AGES_URL, {
-    headers: { 'User-Agent': USER_AGENT },
-    signal: AbortSignal.timeout(60_000),
-  });
+  const response = await fetchExternal(AGES_URL, AGES_TIMEOUT_MS);
   if (!response.ok) throw new Error(`AGES: HTTP ${response.status}`);
   const text = await response.text();
 

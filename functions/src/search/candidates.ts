@@ -2,9 +2,9 @@
  * Erster Schritt der Suche: Einträge im Umkreis laden, AGES und OSM
  * zusammenführen und die Filter der App anwenden.
  */
-import { distanceBetween } from 'geofire-common';
 import { AGES_PAGE, OSM_PAGE, SEARCH_RADIUS_M } from '../config.js';
 import type { AgesRecord, DatasetMeta, OsmRecord } from '../domain/types.js';
+import { metersBetween } from '../geo/distance.js';
 import type { LonLat, ResultEntry, SearchRequest, SourceInfo } from '../shared/api.js';
 
 /** Datenstände beider Quellen. null bedeutet: noch nichts importiert. */
@@ -196,7 +196,5 @@ function listSources(usesAges: boolean, usesOsm: boolean, datasets: Datasets): S
 
 /** Entfernung in Luftlinie in ganzen Metern */
 function straightDistance(from: LonLat, to: LonLat): number {
-  // geofire-common erwartet [Breitengrad, Längengrad] und liefert Kilometer
-  const kilometers = distanceBetween([from[1], from[0]], [to[1], to[0]]);
-  return Math.round(kilometers * 1000);
+  return Math.round(metersBetween(from, to));
 }

@@ -1,4 +1,4 @@
-/** Datensätze, wie sie in Cloud Firestore gespeichert werden */
+/** Datensätze, wie sie in Cloud Firestore gespeichert werden, und gemeinsame Typen des Backends */
 import type {
   AccessStatus,
   Measurement,
@@ -49,6 +49,12 @@ export interface OsmRecord {
    */
   shore: string[];
 }
+
+/** Die beiden Datenquellen, die importiert werden */
+export type SourceName = 'ages' | 'osm';
+
+/** Funktion, die Fortschrittsmeldungen ausgibt, z. B. console.log */
+export type Log = (message: string) => void;
 
 /** Verweis auf den gerade gültigen Datenstand einer Quelle */
 export interface DatasetMeta {

@@ -4,7 +4,7 @@
   Aufruf:  powershell -ExecutionPolicy Bypass -File scripts\start.ps1
 #>
 $ErrorActionPreference = 'Stop'
-. "$PSScriptRoot\hilfen.ps1"
+. "$PSScriptRoot\helpers.ps1"
 $root = Split-Path -Parent $PSScriptRoot
 $py   = Join-Path $root '.tools\python'
 $data = Join-Path $root 'valhalla\data'
@@ -52,9 +52,14 @@ try {
   $firebase = "`"$root\node_modules\firebase-tools\lib\bin\firebase.js`" emulators:start --project $project"
   $hasState = Test-Path "$state\firebase-export-metadata.json"
   if ($hasState) { $firebase += " --import `"$state`"" }
+  # Protokolle der Emulatoren landen im Ordner logs, damit der Projektordner uebersichtlich bleibt
+  $logs = Join-Path $root 'logs'
+  New-Item -ItemType Directory -Force $logs | Out-Null
+  # Firebase findet firebase.json im uebergeordneten Ordner und schreibt seine eigenen
+  # Protokolle (firebase-debug.log, firestore-debug.log) in den Ordner, aus dem es startet
   $processes += Start-Process "$root\.tools\node\node.exe" -ArgumentList $firebase -PassThru -NoNewWindow `
-    -RedirectStandardOutput "$root\emulators.log" -RedirectStandardError "$root\emulators-error.log"
-  if (-not (Wait-Backend 180)) { throw 'Die Emulatoren antworten nicht, siehe emulators.log.' }
+    -WorkingDirectory $logs -RedirectStandardOutput "$logs\emulators.log" -RedirectStandardError "$logs\emulators-error.log"
+  if (-not (Wait-Backend 180)) { throw 'Die Emulatoren antworten nicht, siehe logs\emulators.log.' }
 
   if (-not $hasState) {
     Write-Host 'Erster Start: AGES- und OSM-Daten werden importiert (einige Minuten) ...'

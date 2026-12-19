@@ -4,13 +4,14 @@ import { CapacitorHttp } from '@capacitor/core';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { isServerReachable, searchEntries, suggestPlaces } from '../src/api';
-import { getServerUrl, normalizeServerUrl, saveServerUrl } from '../src/server';
-import { ServerSettings } from '../src/SettingsView';
+import { isServerReachable, searchEntries, suggestPlaces } from '../src/services/api';
+import { getServerUrl, normalizeServerUrl, saveServerUrl } from '../src/services/server';
+import { AboutSection, ServerSettings, SettingsView } from '../src/components/SettingsView';
+import { DEFAULT_SETTINGS } from '../src/services/settings';
 import { createResponse } from './sampleData';
 
 // Den Tests vorspielen, dass sie in der Android-App laufen
-vi.mock('../src/android', () => ({ isAndroidApp: () => true }));
+vi.mock('../src/services/android', () => ({ isAndroidApp: () => true }));
 vi.mock('@capacitor/core', () => ({ CapacitorHttp: { request: vi.fn() } }));
 const request = vi.mocked(CapacitorHttp.request);
 
@@ -23,7 +24,10 @@ beforeEach(() => {
   localStorage.clear();
   request.mockReset();
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllEnvs(); // Werte aus vi.stubEnv zurücksetzen
+});
 
 describe('normalizeServerUrl', () => {
   it('ergänzt Protokoll und Port für den eigenen Rechner', () => {
@@ -100,5 +104,41 @@ describe('Eingabe der Server-Adresse', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Speichern und testen' }));
     expect(await screen.findByText(/keine gültige Adresse/)).toBeTruthy();
     expect(request).not.toHaveBeenCalled();
+  });
+});
+
+describe('Version für den Play Store', () => {
+  it('blendet die Server-Adresse aus und nutzt nur die eingebaute Adresse', () => {
+    vi.stubEnv('VITE_STORE_BUILD', 'true');
+    saveServerUrl('http://192.168.0.10:5000');
+    render(<SettingsView settings={DEFAULT_SETTINGS} onChange={() => {}} />);
+    expect(screen.queryByText('Speichern und testen')).toBeNull();
+    // In den Tests ist keine Adresse eingebaut, die gespeicherte gilt trotzdem nicht
+    expect(getServerUrl()).toBe('');
+  });
+
+  it('zeigt die Server-Adresse in der Version für das WLAN', () => {
+    render(<SettingsView settings={DEFAULT_SETTINGS} onChange={() => {}} />);
+    expect(screen.getByText('Speichern und testen')).toBeTruthy();
+  });
+});
+
+describe('Über die App', () => {
+  it('verlinkt die Datenschutzerklärung auf dem Server', () => {
+    saveServerUrl('http://192.168.0.10:5000');
+    render(<AboutSection />);
+    const link = screen.getByRole('link', { name: 'Datenschutzerklärung' });
+    expect(link.getAttribute('href')).toBe('http://192.168.0.10:5000/datenschutz.html');
+  });
+
+  it('zeigt den Link für Rückmeldungen nur, wenn eine https-Adresse eingebaut ist', () => {
+    render(<AboutSection />);
+    expect(screen.queryByRole('link', { name: 'Rückmeldung geben' })).toBeNull();
+    cleanup();
+
+    vi.stubEnv('VITE_FEEDBACK_URL', 'https://forms.example.org/badestellen');
+    render(<AboutSection />);
+    const link = screen.getByRole('link', { name: 'Rückmeldung geben' });
+    expect(link.getAttribute('href')).toBe('https://forms.example.org/badestellen');
   });
 });

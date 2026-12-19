@@ -1,7 +1,8 @@
 /** Anbindung des Routingdienstes Valhalla */
 import { z } from 'zod';
-import { MATRIX_CHUNK_SIZE, SERVICE_TIMEOUT_MS, USER_AGENT } from '../config.js';
+import { MATRIX_CHUNK_SIZE, SERVICE_TIMEOUT_MS } from '../config.js';
 import { decodePolyline6 } from '../geo/polyline.js';
+import { fetchExternal } from '../http.js';
 import type { LonLat } from '../shared/api.js';
 
 /** Ergebnis für ein Ziel: Gehzeit oder "nicht erreichbar" */
@@ -167,11 +168,10 @@ export class ValhallaClient implements RoutingService {
 
   /** Schickt eine Anfrage an Valhalla und liefert die Antwort als Objekt */
   private async post(path: string, body: unknown): Promise<unknown> {
-    const response = await fetch(new URL(path, this.baseUrl), {
+    const response = await fetchExternal(new URL(path, this.baseUrl), SERVICE_TIMEOUT_MS, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'User-Agent': USER_AGENT },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(SERVICE_TIMEOUT_MS),
     });
     if (response.ok) return response.json();
 

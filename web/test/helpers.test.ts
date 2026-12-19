@@ -8,9 +8,10 @@ import {
   isOutdated,
   latestTemperature,
   walkStatusText,
-} from '../src/format';
-import { circlePoints, toEntryFeatures, toStartFeatures, visiblePoints } from '../src/mapData';
-import { DEFAULT_SETTINGS, parseSettings } from '../src/settings';
+} from '../src/utils/format';
+import { circlePoints, toEntryFeatures, toStartFeatures, visiblePoints } from '../src/map/mapData';
+import { DEFAULT_SETTINGS, parseSettings } from '../src/services/settings';
+import { safeHttpsUrl } from '../src/utils/links';
 import { createEntry, createResponse } from './sampleData';
 
 describe('Formatierung', () => {
@@ -93,5 +94,16 @@ describe('Kartendaten', () => {
     });
     expect(visiblePoints(start, result)).toHaveLength(4); // Start, Ziel und zwei Wegpunkte
     expect(visiblePoints(start, null).length).toBeGreaterThan(50);
+  });
+});
+
+describe('Links', () => {
+  it('lässt nur https-Adressen zu', () => {
+    expect(safeHttpsUrl('https://www.ages.at/badegewaesser')).toBe('https://www.ages.at/badegewaesser');
+    expect(safeHttpsUrl('http://www.ages.at')).toBeNull();
+    expect(safeHttpsUrl('javascript:alert(1)')).toBeNull();
+    expect(safeHttpsUrl('keine adresse')).toBeNull();
+    expect(safeHttpsUrl('')).toBeNull();
+    expect(safeHttpsUrl(undefined)).toBeNull();
   });
 });

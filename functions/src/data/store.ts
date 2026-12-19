@@ -9,13 +9,12 @@
  */
 import { getFirestore, type CollectionReference, type Firestore } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
-import { distanceBetween, geohashQueryBounds } from 'geofire-common';
-import type { AgesRecord, DatasetMeta, OsmRecord } from '../domain/types.js';
+import { geohashQueryBounds } from 'geofire-common';
+import type { AgesRecord, DatasetMeta, OsmRecord, SourceName } from '../domain/types.js';
+import { metersBetween } from '../geo/distance.js';
 import type { TileCache } from '../osm/overpass.js';
 import type { Datasets, EntryRepository } from '../search/candidates.js';
 import type { LonLat } from '../shared/api.js';
-
-export type SourceName = 'ages' | 'osm';
 
 /** Eintrag mit der ID, unter der er gespeichert wird */
 export interface StoredEntry {
@@ -99,8 +98,8 @@ export class Store implements EntryRepository {
     for (const result of results) {
       for (const document of result.docs) {
         const entry = document.data() as T;
-        const kilometers = distanceBetween([lat, lon], [entry.lat, entry.lon]);
-        if (kilometers * 1000 <= radiusM) found.set(document.id, entry);
+        const meters = metersBetween(center, [entry.lon, entry.lat]);
+        if (meters <= radiusM) found.set(document.id, entry);
       }
     }
     return [...found.values()];

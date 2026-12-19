@@ -3,7 +3,8 @@
  * Backend, damit der externe Dienst die IP-Adresse der Nutzer nicht sieht.
  */
 import { z } from 'zod';
-import { AUSTRIA, PHOTON_URL, SERVICE_TIMEOUT_MS, USER_AGENT } from '../config.js';
+import { AUSTRIA, PHOTON_URL, SERVICE_TIMEOUT_MS } from '../config.js';
+import { fetchExternal } from '../http.js';
 import type { Place } from '../shared/api.js';
 
 /** Prüfung der Eingabe: zwischen 2 und 100 Zeichen */
@@ -43,10 +44,7 @@ export async function findPlaces(query: string): Promise<Place[]> {
   const { west, south, east, north } = AUSTRIA;
   url.searchParams.set('bbox', `${west},${south},${east},${north}`);
 
-  const response = await fetch(url, {
-    headers: { 'User-Agent': USER_AGENT },
-    signal: AbortSignal.timeout(SERVICE_TIMEOUT_MS),
-  });
+  const response = await fetchExternal(url, SERVICE_TIMEOUT_MS);
   if (!response.ok) throw new Error(`Photon: HTTP ${response.status}`);
   return toPlaces(await response.json());
 }

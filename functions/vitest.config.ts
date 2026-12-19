@@ -1,4 +1,4 @@
 import { defineConfig } from 'vitest/config';
 
-// Nur die TypeScript-Quellen testen, nicht die Build-Ergebnisse in lib/
-export default defineConfig({ test: { include: ['test/**/*.test.ts'] } });
+// Schnelle Tests ohne externe Dienste (test/unit). Die Build-Ergebnisse in lib/ bleiben außen vor.
+export default defineConfig({ test: { include: ['test/unit/**/*.test.ts'] } });

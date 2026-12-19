@@ -21,6 +21,8 @@ const SHORE_RADIUS_M = 150;
 const DEFAULT_RIVER_WIDTH_M = 10;
 /** Breiter sind Flüsse nicht, die in OSM nur als Linie erfasst sind */
 const MAX_RIVER_WIDTH_M = 100;
+/** Näher beieinander liegende Punkte gelten immer als am selben Ufer */
+const MIN_GAP_FOR_WATER_M = 5;
 /** Mindestgröße für Seen mit und ohne Namen in Quadratmetern */
 const MIN_AREA_NAMED = 2_000;
 const MIN_AREA_UNNAMED = 10_000;
@@ -142,7 +144,7 @@ export class WaterMap {
   isBetween(a: Point, b: Point): boolean {
     // Geprüft wird die Mitte der Verbindung, da beide Punkte selbst
     // unmittelbar am Ufer liegen können.
-    return distance(a, b) > 5 && this.isInWater(pointBetween(a, b, 0.5));
+    return distance(a, b) > MIN_GAP_FOR_WATER_M && this.isInWater(pointBetween(a, b, 0.5));
   }
 
   /**

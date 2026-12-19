@@ -163,6 +163,10 @@ thead th { color: var(--muted); }
 /* Server-Adresse, nur in der Android-App */
 .server { clear: both; display: grid; gap: 10px; justify-items: start; }
 .server input { width: 100%; height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 12px; }
+/* Über die App: Hinweis und Links */
+.about { clear: both; display: grid; gap: 10px; font-size: 0.9375rem; }
+.about ul { list-style: none; display: grid; gap: 6px; }
+.about a { color: var(--blue); font-weight: 600; }
 
 /* --- Breite Bildschirme: Liste links, Karte rechts --- */
 @media (min-width: 900px) {

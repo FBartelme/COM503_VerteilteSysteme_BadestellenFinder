@@ -1,7 +1,7 @@
 /** Ergänzt AGES-Badestellen um Angaben aus OpenStreetMap */
 import type { AgesRecord } from '../domain/types.js';
 import type { Projection } from '../geo/geometry.js';
-import type { Candidate } from './candidate.js';
+import type { DerivedEntry } from './derivedEntry.js';
 import { namedAfterWater, sameWater } from './match.js';
 import type { WaterMap } from './water.js';
 
@@ -10,7 +10,7 @@ const MAX_DISTANCE_TO_SHORE_M = 250;
 
 /** Ergänzung zu einer AGES-Badestelle */
 export interface StationSupplement {
-  candidate: Candidate;
+  entry: DerivedEntry;
   agesId: string;
   /** Steht fest, welches Ufer gemeint ist? */
   bankKnown: boolean;
@@ -45,7 +45,7 @@ export function supplementStation(
   return {
     agesId: station.agesId,
     bankKnown: !isInWater,
-    candidate: {
+    entry: {
       id: `station-${station.agesId}`,
       kind: 'messstelle',
       name: station.name,

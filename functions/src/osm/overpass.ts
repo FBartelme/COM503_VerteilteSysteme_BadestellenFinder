@@ -1,6 +1,8 @@
 /** Abruf der OSM-Daten über die Overpass API */
 import { z } from 'zod';
-import { OVERPASS_URL, USER_AGENT, type PilotRegion } from '../config.js';
+import { OVERPASS_URL, type PilotRegion } from '../config.js';
+import type { Log } from '../domain/types.js';
+import { fetchExternal } from '../http.js';
 
 const position = z.object({ lat: z.number(), lon: z.number() });
 /** Overpass setzt null ein, wenn ein Punkt außerhalb des Ausschnitts liegt */
@@ -43,8 +45,12 @@ const MAX_TILE_WIDTH = 0.1;
 
 /** So oft wird eine Abfrage versucht, bevor der Import abbricht */
 const MAX_ATTEMPTS = 10;
+/** Wartezeit nach dem ersten Fehlversuch in Sekunden, danach jeweils doppelt so lang */
+const FIRST_WAIT_S = 5;
 /** Längste Wartezeit zwischen zwei Versuchen in Sekunden */
 const MAX_WAIT_S = 120;
+/** Längste Wartezeit auf eine einzelne Antwort (5 Minuten) */
+const REQUEST_TIMEOUT_MS = 300_000;
 
 /** Umkreis um Gewässer, in dem Wege und Hindernisse geladen werden */
 const AROUND_M = 60;
@@ -130,7 +136,7 @@ export interface TileCache {
  */
 export async function fetchRegion(
   region: PilotRegion,
-  log: (message: string) => void,
+  log: Log,
   cache: TileCache,
 ): Promise<OverpassResult> {
   const elements = new Map<string, OsmElement>();
@@ -156,7 +162,7 @@ export async function fetchRegion(
 async function loadTile(
   regionId: string,
   bbox: Bbox,
-  log: (message: string) => void,
+  log: Log,
   cache: TileCache,
 ): Promise<OverpassResult> {
   // Die Koordinaten im Namen verhindern Verwechslungen nach einer Änderung der Region
@@ -174,8 +180,8 @@ async function loadTile(
  * Der öffentliche Server ist oft ausgelastet. Er bittet darum, Anfragen mit
  * wachsendem Abstand zu wiederholen: nach 5, 10, 20, 40 ... Sekunden.
  */
-async function fetchWithRetry(query: string, log: (message: string) => void): Promise<string> {
-  let waitSeconds = 5;
+async function fetchWithRetry(query: string, log: Log): Promise<string> {
+  let waitSeconds = FIRST_WAIT_S;
   let lastError: unknown;
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     try {
@@ -194,11 +200,9 @@ async function fetchWithRetry(query: string, log: (message: string) => void): Pr
 
 /** Schickt eine Abfrage an Overpass und liefert die Antwort als Text */
 async function fetchOnce(query: string): Promise<string> {
-  const response = await fetch(OVERPASS_URL, {
+  const response = await fetchExternal(OVERPASS_URL, REQUEST_TIMEOUT_MS, {
     method: 'POST',
-    headers: { 'User-Agent': USER_AGENT },
     body: new URLSearchParams({ data: query }),
-    signal: AbortSignal.timeout(300_000),
   });
   const text = await response.text();
   // Bei Überlastung kommt manchmal eine HTML-Seite statt der Daten

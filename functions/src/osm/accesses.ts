@@ -3,7 +3,7 @@
  * Wege, die in Ufernähe enden oder nahe am Ufer vorbeiführen.
  */
 import { distance, pointBetween, type Point, type Projection } from '../geo/geometry.js';
-import type { Candidate } from './candidate.js';
+import type { DerivedEntry } from './derivedEntry.js';
 import type { OsmFeature } from './geojson.js';
 import type { ObstacleMap } from './obstacles.js';
 import type { OsmElement } from './overpass.js';
@@ -20,6 +20,11 @@ const SAMPLE_STEP_M = 3;
 const SPACING_M = 150;
 /** Näher an einem Badeort wird kein zusätzlicher Einstieg erzeugt */
 const SPACING_TO_BATHING_M = 80;
+/**
+ * Geprüft wird die Verbindung nur bis kurz vor das Ufer (98 % der Strecke),
+ * sonst würde die Uferlinie selbst als Kreuzung zählen.
+ */
+const SHARE_BEFORE_SHORE = 0.98;
 
 /** Alles, was zur Prüfung eines Weges gebraucht wird */
 export interface SearchArea {
@@ -29,7 +34,7 @@ export interface SearchArea {
 }
 
 /** Möglicher Einstieg mit Angaben für die Auswahl der besten */
-interface FoundAccess extends Candidate {
+interface FoundAccess extends DerivedEntry {
   distanceToShore: number;
   isDeadEnd: boolean;
 }
@@ -39,8 +44,8 @@ export function findAccesses(
   features: OsmFeature[],
   elements: OsmElement[],
   area: SearchArea,
-  bathingPlaces: Candidate[],
-): Candidate[] {
+  bathingPlaces: DerivedEntry[],
+): DerivedEntry[] {
   const ways = collectWays(elements);
   const nodeUsage = countNodeUsage(ways);
   const closedGates = findClosedGates(elements);
@@ -166,8 +171,7 @@ function reachableShore(p: Point, maxDistance: number, area: SearchArea): Shore 
   if (!shore) return null;
   if (area.waters.isInWater(p)) return null;
 
-  // Kurz vor dem Ufer enden, sonst würde die Uferlinie selbst als Kreuzung zählen
-  const justBeforeShore = pointBetween(p, shore.point, 0.98);
+  const justBeforeShore = pointBetween(p, shore.point, SHARE_BEFORE_SHORE);
   if (area.waters.crosses(p, justBeforeShore)) return null;
   if (area.obstacles.blocks(p, shore.point)) return null;
   return shore;
@@ -190,9 +194,9 @@ function pointsAlong(line: Point[], step: number): Point[] {
 /** Behält die besten Einstiege und lässt zu nahe Nachbarn am selben Ufer weg */
 function selectWithSpacing(
   found: FoundAccess[],
-  bathingPlaces: Candidate[],
+  bathingPlaces: DerivedEntry[],
   waters: WaterMap,
-): Candidate[] {
+): DerivedEntry[] {
   const sorted = [...found].sort(compareQuality);
   const kept: FoundAccess[] = [];
   for (const access of sorted) {
@@ -213,7 +217,7 @@ function compareQuality(a: FoundAccess, b: FoundAccess): number {
 }
 
 /** Liegen beide Einstiege nah beieinander und am selben Ufer? */
-function isTooClose(a: Candidate, b: Candidate, limit: number, waters: WaterMap): boolean {
+function isTooClose(a: DerivedEntry, b: DerivedEntry, limit: number, waters: WaterMap): boolean {
   if (distance(a.position, b.position) >= limit) return false;
   return !waters.isBetween(a.position, b.position);
 }

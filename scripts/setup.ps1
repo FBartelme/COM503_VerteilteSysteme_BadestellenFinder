@@ -20,7 +20,7 @@ $nodeVersion     = 'v24.24.0'
 $pythonVersion   = '3.12.10'
 $valhallaVersion = '3.9.3'
 
-. "$PSScriptRoot\hilfen.ps1"
+. "$PSScriptRoot\helpers.ps1"
 
 # --- Node.js -----------------------------------------------------------------
 $nodeDir = Join-Path $tools 'node'

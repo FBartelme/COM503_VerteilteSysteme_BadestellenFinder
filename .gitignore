@@ -7,13 +7,20 @@ node_modules/
 functions/lib/
 web/dist/
 *.tsbuildinfo
-# Fertige Android-App (wird mit scripts/android-bauen.ps1 erzeugt)
+# Fertige Android-App (wird mit scripts/build-android.ps1 erzeugt)
+apk/
 *.apk
 # Lokaler Datenstand und Protokolle der Firebase-Emulatoren
 .emulator-data/
 .firebase/
+logs/
 *.log
 # Geheimnisse und lokale Einstellungen
 .env.local
 .secret.local
 .claude/settings.local.json
+# Signaturschlüssel für den Play Store (scripts/create-upload-key.ps1), niemals ins Git
+keys/
+keystore.properties
+*.jks
+*.keystore

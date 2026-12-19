@@ -11,6 +11,7 @@ import type {
   LonLat,
   ResultEntry,
   RouteFeature,
+  RoutingStatus,
   SearchRequest,
   SearchResponse,
 } from '../shared/api.js';
@@ -35,7 +36,7 @@ export async function search(
   const start: LonLat = [request.lon, request.lat];
   const candidates = await loadCandidates(request, start, repository);
 
-  let routingStatus: SearchResponse['routing'] = 'vollstaendig';
+  let routingStatus: RoutingStatus = 'vollstaendig';
   let routes: RouteFeature[] = [];
   if (candidates.length > 0) {
     routingStatus = await addWalkingTimes(start, candidates, routing);
@@ -78,7 +79,7 @@ async function addWalkingTimes(
   start: LonLat,
   candidates: Candidate[],
   routing: RoutingService,
-): Promise<SearchResponse['routing']> {
+): Promise<RoutingStatus> {
   const targets = candidates.map((candidate) => candidate.entry.position);
   const matrix = await routing.matrix(start, targets);
 

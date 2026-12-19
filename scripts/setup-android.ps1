@@ -7,7 +7,7 @@
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-. "$PSScriptRoot\hilfen.ps1"
+. "$PSScriptRoot\helpers.ps1"
 
 $root  = Split-Path -Parent $PSScriptRoot
 $tools = Join-Path $root '.tools'
@@ -55,4 +55,4 @@ Remove-Item $list
 if (-not (Test-Path (Join-Path $sdk 'platforms\android-37.0\android.jar'))) {
   throw 'Die Android-Bestandteile konnten nicht geladen werden.'
 }
-Write-Host 'Fertig. Die App wird gebaut mit:  scripts\android-bauen.ps1'
+Write-Host 'Fertig. Die App wird gebaut mit:  scripts\build-android.ps1'

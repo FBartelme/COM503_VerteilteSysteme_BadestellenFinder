@@ -3,8 +3,8 @@
  * und Gewässer. Nur wenn genau ein Paar zusammenpasst, wird die AGES-ID
  * übernommen. In allen anderen Fällen bleibt der Einstieg ohne AGES-Daten.
  */
-import { distanceBetween } from 'geofire-common';
 import type { AgesRecord, OsmRecord } from '../domain/types.js';
+import { metersBetween } from '../geo/distance.js';
 
 /** Höchstabstand zwischen AGES-Koordinate und OSM-Badeort in Metern */
 const MAX_DISTANCE_M = 400;
@@ -35,8 +35,8 @@ export function matchStations(places: OsmRecord[], stations: AgesRecord[]): void
 
 /** Passen Lage, Gewässer und Ortsname zusammen? */
 function belongTogether(place: OsmRecord, station: AgesRecord): boolean {
-  const kilometers = distanceBetween([place.lat, place.lon], [station.lat, station.lon]);
-  if (kilometers * 1000 > MAX_DISTANCE_M) return false;
+  const meters = metersBetween([place.lon, place.lat], [station.lon, station.lat]);
+  if (meters > MAX_DISTANCE_M) return false;
   if (!sameWater(station.name, place.waterName)) return false;
   return sharesPlaceName(place, station);
 }
